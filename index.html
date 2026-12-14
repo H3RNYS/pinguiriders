@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PinguiRiders · Movilidad y delivery</title>
+    <meta
+      name="description"
+      content="PinguiRiders conecta clientes con conductores y repartidores cercanos. Solicita un viaje o delivery, sigue tu servicio en el mapa y paga con el método que prefieras."
+    />
+    <meta name="theme-color" content="#06101a" />
+    <meta property="og:title" content="PinguiRiders · Movilidad y delivery" />
+    <meta
+      property="og:description"
+      content="Tu pingüino de confianza para moverte y enviar paquetes. Clientes, conductores y administración en una sola plataforma."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="root">
+      <div class="boot-screen">
+        <div>
+          <div class="spinner"></div>
+          <p>Cargando PinguiRiders…</p>
+        </div>
+      </div>
+    </div>
+    <noscript>
+      <div class="boot-screen">
+        <div>
+          <h1>PinguiRiders</h1>
+          <p>Activa JavaScript para usar la plataforma.</p>
+        </div>
+      </div>
+    </noscript>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>
