@@ -16,8 +16,8 @@ async function main() {
   if (!/PinguiRiders/.test(await page.title())) throw new Error('unexpected title: ' + await page.title());
   console.log('home:', await page.locator('h1').first().innerText());
 
-  await page.goto(BASE + '#/login', { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(400);
+  await page.evaluate(() => { location.hash = '#/login'; });
+  await page.waitForSelector('#login-identifier', { timeout: 20000 });
   await page.fill('#login-identifier', 'cliente@pinguiriders.app');
   await page.fill('#login-password', 'Cliente123!');
   await page.click('form[data-form="login"] button[type="submit"]');
@@ -48,8 +48,8 @@ async function main() {
     if (message.type() === 'error') errors.push('admin: ' + message.text());
   });
   adminPage.on('pageerror', error => errors.push('admin pageerror: ' + error.message));
-  await adminPage.goto(BASE + '#/login', { waitUntil: 'domcontentloaded' });
-  await adminPage.waitForTimeout(400);
+  await adminPage.goto(BASE + '#/login', { waitUntil: 'networkidle', timeout: 60000 });
+  await adminPage.waitForSelector('#login-identifier', { timeout: 20000 });
   await adminPage.fill('#login-identifier', 'H3RNYS');
   await adminPage.fill('#login-password', 'Recxon$24');
   await adminPage.click('form[data-form="login"] button[type="submit"]');
