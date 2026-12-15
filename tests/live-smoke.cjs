@@ -11,6 +11,11 @@ async function main() {
     if (message.type() === 'error') errors.push(message.text());
   });
   page.on('pageerror', error => errors.push('pageerror: ' + error.message));
+  page.on('response', async response => {
+    if (response.url().includes('api/index.php') || response.url().includes('i=1')) {
+      console.log('API RESPONSE', response.status(), response.url(), JSON.stringify(response.headers()));
+    }
+  });
 
   await page.goto(BASE, { waitUntil: 'networkidle', timeout: 60000 });
   if (!/PinguiRiders/.test(await page.title())) throw new Error('unexpected title: ' + await page.title());
