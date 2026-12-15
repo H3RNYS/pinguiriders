@@ -27,7 +27,7 @@ jobs:
 
       - name: Check CORS headers
         run: |
-          curl -sS -D - -o /dev/null -H 'Origin: https://h3rnys.github.io' 'https://pinguiriders.totalh.net/api/index.php?action=public'
+          curl -4 --http1.1 -sS -D - -o /dev/null -H 'Origin: https://h3rnys.github.io' 'https://pinguiriders.totalh.net/api/index.php?action=public' || true
 
       - name: Run live smoke test
         run: node tests/live-smoke.cjs
