@@ -39,6 +39,10 @@ let lastPath = null;
 let requestFlow = null;
 let registerLocation = null;
 let modalMap = null;
+let notifications = { items: [], unread: 0 };
+let notificationsReady = false;
+let notificationsTimer = null;
+let adminSentNotifications = [];
 
 const PAYMENT_ICONS = { cash: 'cash', transfer: 'transfer', wallet: 'wallet', card: 'card' };
 const ADMIN_TABS = [
@@ -49,6 +53,7 @@ const ADMIN_TABS = [
   { key: 'pagos', label: 'Pagos', icon: 'wallet' },
   { key: 'tarifas', label: 'Tarifas', icon: 'spark' },
   { key: 'resenas', label: 'Reseñas', icon: 'star' },
+  { key: 'notificaciones', label: 'Notificaciones', icon: 'bell' },
   { key: 'configuracion', label: 'Configuración', icon: 'settings' }
 ];
 const STAFF_ACCESS = {
@@ -170,7 +175,10 @@ function header(user) {
         : `<a class="nav-link nav-mobile-only" href="#/login">Ingresar</a><a class="nav-link nav-mobile-only" href="#/registro">Crear cuenta</a>`
     }`;
   const actions = user
-    ? `<a class="user-chip" href="#/perfil" title="Ver mi perfil">
+    ? `<button type="button" class="btn btn-icon notif-button ${path === '/notificaciones' ? 'active' : ''}" data-action="open-notifications" aria-label="Notificaciones" title="Notificaciones">
+        ${icon('bell')}${notifications.unread ? `<span class="notif-badge">${notifications.unread > 99 ? '99+' : notifications.unread}</span>` : ''}
+      </button>
+      <a class="user-chip" href="#/perfil" title="Ver mi perfil">
         <span class="avatar ${user.role === 'driver' ? 'lime' : user.role === 'admin' || user.role === 'moderator' || user.role === 'support' ? 'violet' : ''}">${esc(initials(user.name))}</span>
         <span class="user-chip-text"><strong>${esc(user.name)}</strong><span>${esc(roleLabel(user.role))}</span></span>
       </a>
@@ -209,6 +217,7 @@ function footer(user) {
             <h4>Plataforma</h4>
             <a href="#/registro">Registro de cliente</a>
             <a href="#/registro/conductor">Alta de conductor</a>
+            <a href="download/pinguiriders.apk">${icon('download', 'inline-icon')} App Android (APK)</a>
             ${panel}
           </div>
           <div class="footer-col">
@@ -225,7 +234,7 @@ function footer(user) {
           </div>
         </div>
         <div class="footer-bottom">
-          <span>© ${new Date().getFullYear()} PinguiRiders. Demo funcional con almacenamiento local en tu navegador.</span>
+          <span>© ${new Date().getFullYear()} PinguiRiders. Plataforma conectada con base de datos y notificaciones.</span>
           <span>Mapas y rutas: OpenStreetMap · Nominatim · OSRM</span>
         </div>
       </div>
@@ -305,6 +314,10 @@ function render() {
     const session = requireSession();
     if (!session) return;
     page = viewProfile(session);
+  } else if (path === '/notificaciones') {
+    const session = requireSession();
+    if (!session) return;
+    page = viewNotifications(session);
   } else if (path.startsWith('/cliente')) {
     const session = requireRoles(['client']);
     if (!session) return;
@@ -1601,6 +1614,39 @@ function viewProfile(user) {
   };
 }
 
+function notificationList(items, compact = false) {
+  if (!items.length) return emptyState('Sin notificaciones', 'Cuando administración envíe un aviso aparecerá aquí.', 'bell');
+  return `<div class="notification-list ${compact ? 'compact' : ''}">${items.map((item) => `<article class="notification-item ${item.read ? '' : 'unread'}">
+    <span class="notification-dot ${esc(item.kind || 'info')}">${icon(item.kind === 'success' ? 'check' : item.kind === 'warning' || item.kind === 'alert' ? 'alert' : 'info')}</span>
+    <div class="notification-copy">
+      <div class="notification-head"><strong>${esc(item.title)}</strong><span class="tiny muted">${formatDate(item.createdAt)}</span></div>
+      <p>${esc(item.body)}</p>
+      <span class="badge no-dot ${item.general ? 'badge-cyan' : 'badge-violet'}">${item.general ? 'General' : 'Para ti'}</span>
+      ${item.read ? '' : '<span class="badge badge-pending">Nueva</span>'}
+    </div>
+  </article>`).join('')}</div>`;
+}
+
+function viewNotifications(user) {
+  const items = notifications.items;
+  return {
+    title: 'Notificaciones',
+    html: `<section class="section dash-section"><div class="container">
+      <div class="dash-head">
+        <div><span class="eyebrow">Centro de avisos</span><h1>Notificaciones</h1><p class="muted">Avisos de tu cuenta, servicios y mensajes de administración.</p></div>
+        <div class="form-actions">${notifications.unread ? `<button type="button" class="btn btn-secondary" data-action="mark-all-notifications">${icon('check')} Marcar todas como leídas</button>` : ''}<a class="btn btn-ghost" href="#${roleHome(user)}">${icon('arrowLeft')} Volver al panel</a></div>
+      </div>
+      <div class="panel"><div class="panel-body" id="notification-list-body">${notificationList(items)}</div></div>
+    </div></section>`,
+    mount: () => {
+      refreshNotifications({ rerender: false }).then(() => {
+        const target = document.getElementById('notification-list-body');
+        if (target) target.innerHTML = notificationList(notifications.items);
+      });
+    }
+  };
+}
+
 function adminTabs(user, active, base) {
   const allowed = user.role === 'admin' ? ADMIN_TABS.map((tab) => tab.key) : STAFF_ACCESS[user.role] || [];
   const tabs = ADMIN_TABS.filter((tab) => allowed.includes(tab.key));
@@ -1669,6 +1715,7 @@ function viewAdminPanel(user, section, base) {
     pagos: ['Métodos de pago', 'Datos que verán los clientes para pagar sus servicios.'],
     tarifas: ['Tarifas y costos', 'Ajusta los precios de viajes, delivery y comisión.'],
     resenas: ['Reseñas', 'Opiniones de servicio de viajes y deliveries.'],
+    notificaciones: ['Notificaciones', 'Envía avisos a un usuario o a toda la plataforma.'],
     configuracion: ['Configuración', 'Datos de la empresa, respaldo y mantenimiento de la demo.']
   }[section];
   let body = '';
@@ -1833,6 +1880,32 @@ function viewAdminPanel(user, section, base) {
         <div class="review-meta"><span class="avatar">${esc(initials(review.clientName))}</span><div><strong>${esc(review.clientName)}</strong><span>${esc(review.driverName)} · ${formatDate(review.createdAt, false)}</span></div><span class="spacer"></span><button type="button" class="btn btn-sm btn-ghost" data-action="delete-review" data-id="${esc(review.rideId)}">${icon('trash')} Ocultar</button></div>
       </article>`).join('')}</div>` : emptyState('Sin reseñas', 'Las opiniones aparecerán cuando los clientes califiquen servicios completados.', 'star')}
     </div></div>`;
+  }
+
+  if (section === 'notificaciones') {
+    const users = Store.getUsers().filter((member) => member.role !== 'admin');
+    body = `<div class="grid-2" style="align-items:start">
+      <div class="panel" style="margin:0"><div class="panel-head"><div><h3>Enviar notificación</h3><p>Los clientes y conductores la verán en la app y recibirán aviso en Android.</p></div></div><div class="panel-body">
+        <form data-form="admin-notification">
+          <div class="form-grid">
+            <div class="field"><label>Destinatario</label><select class="select" name="target"><option value="all">Todos los usuarios</option>${users.map((member) => `<option value="${esc(member.id)}">${esc(member.name)} · ${esc(roleLabel(member.role))}</option>`).join('')}</select></div>
+            <div class="field"><label>Tipo</label><select class="select" name="kind"><option value="info">Información</option><option value="success">Buena noticia</option><option value="warning">Aviso</option><option value="alert">Importante</option></select></div>
+            <div class="field span-2"><label>Título</label><input class="input" name="title" maxlength="120" required placeholder="Ej. Nueva tarifa disponible" /></div>
+            <div class="field span-2"><label>Mensaje</label><textarea class="textarea" name="body" rows="4" required placeholder="Escribe el mensaje que recibirá el usuario."></textarea></div>
+          </div>
+          <div class="form-actions"><button type="submit" class="btn btn-primary">${icon('bell')} Enviar notificación</button></div>
+        </form>
+      </div></div>
+      <div class="panel" style="margin:0"><div class="panel-head"><div><h3>Historial de envíos</h3><p>Últimos avisos enviados desde administración.</p></div><button type="button" class="btn btn-sm btn-ghost" data-action="refresh-sent-notifications">${icon('refresh')} Actualizar</button></div><div class="panel-body" id="sent-notifications">${notificationList(adminSentNotifications, true)}</div></div>
+    </div>`;
+    mount = async () => {
+      const result = await Store.notificationsSent();
+      if (result.ok) {
+        adminSentNotifications = (result.items || []).map((item) => ({ ...item, body: item.body, read: true, general: !item.target }));
+        const target = document.getElementById('sent-notifications');
+        if (target) target.innerHTML = notificationList(adminSentNotifications, true);
+      }
+    };
   }
 
   if (section === 'configuracion') {
@@ -2246,7 +2319,7 @@ async function handleDriverLocation(button) {
     } catch {
       location = { lat, lng, address: `Mi ubicación (${lat.toFixed(5)}, ${lng.toFixed(5)})` };
     }
-    const result = Store.updateDriverLocation(user.id, location);
+    const result = await Store.updateDriverLocation(user.id, location);
     if (!result.ok) throw new Error(result.error);
     showToast('Tu ubicación de operación fue actualizada.', 'success');
     render();
@@ -2297,6 +2370,9 @@ async function handleSubmit(event) {
         showToast(result.error, 'error');
         return;
       }
+      notifications = { items: [], unread: 0 };
+      notificationsReady = false;
+      await refreshNotifications();
       showToast(`Bienvenido, ${result.user.name}.`, 'success');
       location.hash = `#${roleHome(result.user)}`;
     }
@@ -2337,6 +2413,9 @@ async function handleSubmit(event) {
         'success',
         isDriver ? 'Solicitud registrada' : 'Bienvenido a PinguiRiders'
       );
+      notifications = { items: [], unread: 0 };
+      notificationsReady = false;
+      await refreshNotifications();
       location.hash = isDriver ? '#/conductor' : '#/cliente';
     }
 
@@ -2368,7 +2447,7 @@ async function handleSubmit(event) {
         return;
       }
       setButtonBusy(submit, true, 'Solicitando…');
-      const result = Store.createRide({
+      const result = await Store.createRide({
         clientId: user.id,
         type: requestFlow.type,
         pickup: requestFlow.pickup,
@@ -2456,7 +2535,7 @@ async function handleSubmit(event) {
 
     if (type === 'payment-method') {
       setButtonBusy(submit, true, 'Guardando…');
-      const result = Store.upsertPaymentMethod({
+      const result = await Store.upsertPaymentMethod({
         id: form.elements.id?.value || null,
         name: form.elements.name.value,
         type: form.elements.type.value,
@@ -2479,7 +2558,7 @@ async function handleSubmit(event) {
 
     if (type === 'pricing') {
       setButtonBusy(submit, true, 'Guardando…');
-      const result = Store.savePricing(readPricingForm(form));
+      const result = await Store.savePricing(readPricingForm(form));
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2496,7 +2575,7 @@ async function handleSubmit(event) {
         showToast('Las coordenadas del mapa no son válidas.', 'error');
         return;
       }
-      const result = Store.saveCompany({
+      const result = await Store.saveCompany({
         name: form.elements.name.value,
         city: form.elements.city.value,
         tagline: form.elements.tagline.value,
@@ -2514,6 +2593,23 @@ async function handleSubmit(event) {
       render();
     }
 
+    if (type === 'admin-notification') {
+      setButtonBusy(submit, true, 'Enviando…');
+      const result = await Store.sendNotification({
+        target: form.elements.target.value,
+        kind: form.elements.kind.value,
+        title: form.elements.title.value,
+        body: form.elements.body.value
+      });
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return;
+      }
+      showToast('Notificación enviada.', 'success');
+      form.reset();
+      render();
+    }
+
     if (type === 'pay-ride') {
       setButtonBusy(submit, true, 'Registrando…');
       const methodId = form.querySelector('input[name="methodId"]:checked')?.value;
@@ -2521,7 +2617,7 @@ async function handleSubmit(event) {
         showToast('Elige un método de pago.', 'warn');
         return;
       }
-      const result = Store.markRidePaid(form.elements.rideId.value, {
+      const result = await Store.markRidePaid(form.elements.rideId.value, {
         methodId,
         reference: form.elements.reference.value,
         actorId: user?.id || null
@@ -2542,7 +2638,7 @@ async function handleSubmit(event) {
         showToast('Elige una calificación de 1 a 5 estrellas.', 'warn');
         return;
       }
-      const result = Store.rateRide(form.elements.rideId.value, user?.id, stars, form.elements.comment.value);
+      const result = await Store.rateRide(form.elements.rideId.value, user?.id, stars, form.elements.comment.value);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2559,7 +2655,7 @@ async function handleSubmit(event) {
         showToast('No hay conductores disponibles.', 'warn');
         return;
       }
-      const result = Store.assignRideToDriver(form.elements.rideId.value, driverId, user?.id);
+      const result = await Store.assignRideToDriver(form.elements.rideId.value, driverId, user?.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2571,7 +2667,7 @@ async function handleSubmit(event) {
 
     if (type === 'admin-fare') {
       setButtonBusy(submit, true, 'Guardando…');
-      const result = Store.adminUpdateRide(form.elements.rideId.value, { fareTotal: form.elements.fareTotal.value }, user?.id);
+      const result = await Store.adminUpdateRide(form.elements.rideId.value, { fareTotal: form.elements.fareTotal.value }, user?.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2603,10 +2699,36 @@ async function handleClick(event) {
       return;
     }
     if (action === 'logout') {
-      Store.logout();
+      notifications = { items: [], unread: 0 };
+      notificationsReady = false;
+      await Store.logout();
+      updateNotificationBadge();
       showToast('Sesión cerrada.', 'info');
       if (location.hash === '#/' || location.hash === '') render();
       else location.hash = '#/';
+      return;
+    }
+    if (action === 'open-notifications') {
+      if (!user) return;
+      location.hash = '#/notificaciones';
+      return;
+    }
+    if (action === 'mark-all-notifications') {
+      const result = await Store.markNotificationsRead();
+      if (result.ok) {
+        notifications = { items: result.items || [], unread: result.unread || 0 };
+        showToast('Notificaciones marcadas como leídas.', 'success');
+        render();
+      }
+      return;
+    }
+    if (action === 'refresh-sent-notifications') {
+      const result = await Store.notificationsSent();
+      if (result.ok) {
+        adminSentNotifications = (result.items || []).map((item) => ({ ...item, read: true, general: !item.target }));
+        const targetEl = document.getElementById('sent-notifications');
+        if (targetEl) targetEl.innerHTML = notificationList(adminSentNotifications, true);
+      }
       return;
     }
     if (action === 'scroll') {
@@ -2655,7 +2777,7 @@ async function handleClick(event) {
     if (action === 'toggle-availability') {
       if (!user) return;
       const next = !user.driver?.available;
-      const result = Store.setDriverAvailability(user.id, next);
+      const result = await Store.setDriverAvailability(user.id, next);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2688,7 +2810,7 @@ async function handleClick(event) {
       return;
     }
     if (action === 'retry-assign') {
-      const result = Store.retryAssign(target.dataset.id);
+      const result = await Store.retryAssign(target.dataset.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2707,7 +2829,7 @@ async function handleClick(event) {
         danger: true
       });
       if (!confirmed) return;
-      const result = Store.clientCancelRide(target.dataset.id, user?.id);
+      const result = await Store.clientCancelRide(target.dataset.id, user?.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2718,7 +2840,7 @@ async function handleClick(event) {
       return;
     }
     if (action === 'start-ride') {
-      const result = Store.driverRideAction(target.dataset.id, user?.id, 'start');
+      const result = await Store.driverRideAction(target.dataset.id, user?.id, 'start');
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2736,7 +2858,7 @@ async function handleClick(event) {
         danger: false
       });
       if (!confirmed) return;
-      const result = Store.driverRideAction(target.dataset.id, user?.id, 'complete');
+      const result = await Store.driverRideAction(target.dataset.id, user?.id, 'complete');
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2754,7 +2876,7 @@ async function handleClick(event) {
         danger: true
       });
       if (!confirmed) return;
-      const result = Store.driverRideAction(target.dataset.id, user?.id, 'decline');
+      const result = await Store.driverRideAction(target.dataset.id, user?.id, 'decline');
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2778,7 +2900,7 @@ async function handleClick(event) {
         showToast('Solo administración puede aprobar conductores.', 'error');
         return;
       }
-      const result = Store.approveDriver(target.dataset.id, true, user?.id);
+      const result = await Store.approveDriver(target.dataset.id, true, user?.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2799,7 +2921,7 @@ async function handleClick(event) {
         danger: true
       });
       if (!confirmed) return;
-      const result = Store.approveDriver(target.dataset.id, false, user?.id);
+      const result = await Store.approveDriver(target.dataset.id, false, user?.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2816,7 +2938,7 @@ async function handleClick(event) {
         danger: true
       });
       if (!confirmed) return;
-      const result = Store.setUserStatus(target.dataset.id, 'suspended', user?.id);
+      const result = await Store.setUserStatus(target.dataset.id, 'suspended', user?.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2826,7 +2948,7 @@ async function handleClick(event) {
       return;
     }
     if (action === 'activate-user') {
-      const result = Store.setUserStatus(target.dataset.id, 'active', user?.id);
+      const result = await Store.setUserStatus(target.dataset.id, 'active', user?.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2849,7 +2971,7 @@ async function handleClick(event) {
       return;
     }
     if (action === 'toggle-method') {
-      const result = Store.togglePaymentMethod(target.dataset.id);
+      const result = await Store.togglePaymentMethod(target.dataset.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2866,7 +2988,7 @@ async function handleClick(event) {
         danger: true
       });
       if (!confirmed) return;
-      const result = Store.deletePaymentMethod(target.dataset.id);
+      const result = await Store.deletePaymentMethod(target.dataset.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2883,7 +3005,7 @@ async function handleClick(event) {
         danger: true
       });
       if (!confirmed) return;
-      const result = Store.deleteReview(target.dataset.id);
+      const result = await Store.deleteReview(target.dataset.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2924,7 +3046,7 @@ async function handleClick(event) {
         });
         if (!confirmed) return;
       }
-      const result = Store.adminUpdateRide(target.dataset.id, { status }, user?.id);
+      const result = await Store.adminUpdateRide(target.dataset.id, { status }, user?.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2935,7 +3057,7 @@ async function handleClick(event) {
       return;
     }
     if (action === 'admin-set-payment') {
-      const result = Store.setPaymentStatus(target.dataset.id, target.dataset.status, user?.id);
+      const result = await Store.setPaymentStatus(target.dataset.id, target.dataset.status, user?.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         return;
@@ -2972,13 +3094,13 @@ function handleChange(event) {
       title: 'Cambiar rol interno',
       message: `El usuario pasará de ${roleLabel(previous)} a ${roleLabel(next)}. Sus accesos y panel cambiarán de inmediato.`,
       confirmLabel: 'Cambiar rol'
-    }).then((confirmed) => {
+    }).then(async (confirmed) => {
       if (!confirmed) {
         select.value = previous;
         return;
       }
       const user = Store.getSessionUser();
-      const result = Store.setUserRole(select.dataset.id, next, user?.id);
+      const result = await Store.setUserRole(select.dataset.id, next, user?.id);
       if (!result.ok) {
         showToast(result.error, 'error');
         select.value = previous;
@@ -3046,6 +3168,46 @@ function setupEvents() {
   });
 }
 
+function updateNotificationBadge() {
+  const button = document.querySelector('.notif-button');
+  if (!button) return;
+  button.innerHTML = `${icon('bell')}${notifications.unread ? `<span class="notif-badge">${notifications.unread > 99 ? '99+' : notifications.unread}</span>` : ''}`;
+}
+
+async function refreshNotifications({ announce = false, rerender = true } = {}) {
+  const session = Store.getSessionUser();
+  if (!session) {
+    notifications = { items: [], unread: 0 };
+    notificationsReady = false;
+    updateNotificationBadge();
+    return;
+  }
+  const result = await Store.getNotifications();
+  if (!result.ok) return;
+  const previousUnread = notifications.unread;
+  const wasReady = notificationsReady;
+  notifications = { items: result.items || [], unread: result.unread || 0 };
+  updateNotificationBadge();
+  if (wasReady && announce && notifications.unread > previousUnread) {
+    const latest = notifications.items.find((item) => !item.read);
+    if (latest) showToast(latest.body, latest.kind === 'alert' ? 'warning' : 'info', latest.title);
+  }
+  notificationsReady = true;
+  if (currentPath === '/notificaciones' && rerender) render();
+}
+
+async function pollUpdates() {
+  if (!Store.getSessionUser()) return;
+  const before = JSON.stringify(Store.getDB()?.rides || []);
+  await Store.refresh();
+  const after = JSON.stringify(Store.getDB()?.rides || []);
+  await refreshNotifications({ announce: true });
+  const formPaths = ['/cliente/solicitar', '/registro', '/login', '/admin/tarifas', '/admin/configuracion', '/admin/notificaciones', '/perfil'];
+  if (before !== after && !formPaths.some((path) => currentPath.startsWith(path)) && !document.querySelector('.modal-backdrop')) {
+    render();
+  }
+}
+
 function updateHeaderScroll() {
   document.querySelector('.site-header')?.classList.toggle('scrolled', window.scrollY > 10);
 }
@@ -3060,6 +3222,12 @@ async function boot() {
   setupEvents();
   if (!location.hash) history.replaceState(null, '', '#/');
   render();
+  await refreshNotifications();
+  if (notificationsTimer) clearInterval(notificationsTimer);
+  notificationsTimer = setInterval(pollUpdates, 20000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) pollUpdates();
+  });
 }
 
 boot();

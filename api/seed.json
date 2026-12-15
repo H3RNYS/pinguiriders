@@ -1,0 +1,525 @@
+{
+  "meta": {
+    "version": 1,
+    "createdAt": "2026-12-15T01:13:16.510Z",
+    "updatedAt": "2026-12-15T01:13:16.510Z",
+    "demo": true
+  },
+  "settings": {
+    "pricing": {
+      "currency": "MXN",
+      "locale": "es-MX",
+      "baseFare": 35,
+      "perKm": 9.5,
+      "perMin": 2.2,
+      "minFare": 55,
+      "serviceFeePct": 8,
+      "deliveryBase": 45,
+      "deliveryPerKm": 7,
+      "deliveryMin": 55,
+      "avgSpeedKmh": 26,
+      "roadFactor": 1.22
+    },
+    "company": {
+      "name": "PinguiRiders",
+      "tagline": "Movilidad y delivery con alma de pingüino",
+      "email": "soporte@pinguiriders.app",
+      "phone": "+52 55 1234 5678",
+      "whatsapp": "+52 55 1234 5678",
+      "city": "Ciudad de México, México",
+      "center": {
+        "lat": 19.4326,
+        "lng": -99.1332
+      },
+      "supportHours": "Lun a dom, 7:00 a 23:00"
+    },
+    "updatedAt": "2026-12-15T01:13:16.510Z"
+  },
+  "users": [
+    {
+      "id": "usr_admin",
+      "role": "admin",
+      "name": "H3RNYS",
+      "username": "H3RNYS",
+      "email": "admin@pinguiriders.app",
+      "phone": "+52 55 0000 0001",
+      "passwordHash": "a10cd6c1bbb7ba8cdc5191dda5ae308f78255e12866850366e96e4c46c8af5c2",
+      "passwordHashFallback": "fallback_71fbeb06466059db",
+      "status": "active",
+      "createdAt": "2026-08-17T01:13:16.443Z",
+      "location": {
+        "lat": 19.4326,
+        "lng": -99.1332,
+        "address": "Ciudad de México, México"
+      }
+    },
+    {
+      "id": "usr_mod",
+      "role": "moderator",
+      "name": "Mariana López",
+      "username": "mariana.mod",
+      "email": "moderador@pinguiriders.app",
+      "phone": "+52 55 1000 2000",
+      "passwordHash": "8f4b49b2fb48b67d118715c54c7e9e164a1ad07ea1b6422ceae5c3731fcbdfc1",
+      "status": "active",
+      "createdAt": "2026-09-16T01:13:16.443Z",
+      "location": {
+        "lat": 19.4326,
+        "lng": -99.1332,
+        "address": "Ciudad de México, México"
+      }
+    },
+    {
+      "id": "usr_support",
+      "role": "support",
+      "name": "Jorge Núñez",
+      "username": "jorge.soporte",
+      "email": "soporte@pinguiriders.app",
+      "phone": "+52 55 3000 4000",
+      "passwordHash": "8f4b49b2fb48b67d118715c54c7e9e164a1ad07ea1b6422ceae5c3731fcbdfc1",
+      "status": "active",
+      "createdAt": "2026-09-18T01:13:16.443Z",
+      "location": {
+        "lat": 19.4326,
+        "lng": -99.1332,
+        "address": "Ciudad de México, México"
+      }
+    },
+    {
+      "id": "usr_ana",
+      "role": "client",
+      "name": "Ana Torres",
+      "username": "ana.torres",
+      "email": "cliente@pinguiriders.app",
+      "phone": "+52 55 1111 2222",
+      "passwordHash": "286998fb6b9da13e8647c92cf405979b0d1f336221616b6e2267a48deb675bce",
+      "status": "active",
+      "createdAt": "2026-10-16T01:13:16.443Z",
+      "location": {
+        "lat": 19.4194,
+        "lng": -99.161,
+        "address": "Av. Álvaro Obregón 99, Roma Norte, CDMX"
+      }
+    },
+    {
+      "id": "usr_luis",
+      "role": "client",
+      "name": "Luis Ramírez",
+      "username": "luis.ramirez",
+      "email": "luis@pinguiriders.app",
+      "phone": "+52 55 3333 4444",
+      "passwordHash": "286998fb6b9da13e8647c92cf405979b0d1f336221616b6e2267a48deb675bce",
+      "status": "active",
+      "createdAt": "2026-10-24T01:13:16.443Z",
+      "location": {
+        "lat": 19.35,
+        "lng": -99.162,
+        "address": "Av. Universidad 500, Coyoacán, CDMX"
+      }
+    },
+    {
+      "id": "usr_carla",
+      "role": "client",
+      "name": "Carla Méndez",
+      "username": "carla.mendez",
+      "email": "carla@pinguiriders.app",
+      "phone": "+52 55 5555 6666",
+      "passwordHash": "286998fb6b9da13e8647c92cf405979b0d1f336221616b6e2267a48deb675bce",
+      "status": "active",
+      "createdAt": "2026-10-31T01:13:16.443Z",
+      "location": {
+        "lat": 19.433,
+        "lng": -99.199,
+        "address": "Av. Presidente Masaryk 200, Polanco, CDMX"
+      }
+    },
+    {
+      "id": "usr_sofia",
+      "role": "driver",
+      "name": "Sofía Herrera",
+      "username": "sofia.conduce",
+      "email": "conductor@pinguiriders.app",
+      "phone": "+52 55 7000 8001",
+      "passwordHash": "364b23d41b01935094fecc870504c1a9b7f13f540193a7233e47cd7c9d313f79",
+      "status": "active",
+      "createdAt": "2026-09-26T01:13:16.443Z",
+      "location": {
+        "lat": 19.412,
+        "lng": -99.17,
+        "address": "Av. Tamaulipas 60, Condesa, CDMX"
+      },
+      "driver": {
+        "vehicle": {
+          "make": "Kia",
+          "model": "Rio",
+          "year": "2021",
+          "color": "Blanco",
+          "plate": "PR-4821-A"
+        },
+        "license": "CDMX-2021-88421",
+        "zone": "Condesa / Roma / Centro",
+        "available": true,
+        "baseRating": 4.9,
+        "approvedAt": "2026-09-28T01:13:16.443Z"
+      }
+    },
+    {
+      "id": "usr_carlos",
+      "role": "driver",
+      "name": "Carlos Mendoza",
+      "username": "carlos.conduce",
+      "email": "carlos@pinguiriders.app",
+      "phone": "+52 55 7000 8002",
+      "passwordHash": "364b23d41b01935094fecc870504c1a9b7f13f540193a7233e47cd7c9d313f79",
+      "status": "active",
+      "createdAt": "2026-10-01T01:13:16.443Z",
+      "location": {
+        "lat": 19.4339,
+        "lng": -99.14,
+        "address": "Calle 16 de Septiembre 30, Centro, CDMX"
+      },
+      "driver": {
+        "vehicle": {
+          "make": "Nissan",
+          "model": "Versa",
+          "year": "2020",
+          "color": "Gris",
+          "plate": "PR-7734-B"
+        },
+        "license": "CDMX-2020-77134",
+        "zone": "Centro / Doctores / Aeropuerto",
+        "available": true,
+        "baseRating": 4.8,
+        "approvedAt": "2026-10-03T01:13:16.443Z"
+      }
+    },
+    {
+      "id": "usr_miguel",
+      "role": "driver",
+      "name": "Miguel Ángel Ríos",
+      "username": "miguel.conduce",
+      "email": "miguel@pinguiriders.app",
+      "phone": "+52 55 7000 8003",
+      "passwordHash": "364b23d41b01935094fecc870504c1a9b7f13f540193a7233e47cd7c9d313f79",
+      "status": "active",
+      "createdAt": "2026-10-06T01:13:16.443Z",
+      "location": {
+        "lat": 19.38,
+        "lng": -99.16,
+        "address": "Av. Insurgentes Sur 800, Del Valle, CDMX"
+      },
+      "driver": {
+        "vehicle": {
+          "make": "Chevrolet",
+          "model": "Aveo",
+          "year": "2019",
+          "color": "Azul",
+          "plate": "PR-1692-C"
+        },
+        "license": "CDMX-2019-16927",
+        "zone": "Del Valle / Narvarte / Sur",
+        "available": true,
+        "baseRating": 4.7,
+        "approvedAt": "2026-10-08T01:13:16.443Z"
+      }
+    },
+    {
+      "id": "usr_lucia",
+      "role": "driver",
+      "name": "Lucía Torres",
+      "username": "lucia.conduce",
+      "email": "lucia@pinguiriders.app",
+      "phone": "+52 55 7000 8004",
+      "passwordHash": "364b23d41b01935094fecc870504c1a9b7f13f540193a7233e47cd7c9d313f79",
+      "status": "active",
+      "createdAt": "2026-10-11T01:13:16.443Z",
+      "location": {
+        "lat": 19.42,
+        "lng": -99.18,
+        "address": "Av. Chapultepec 300, Juárez, CDMX"
+      },
+      "driver": {
+        "vehicle": {
+          "make": "Toyota",
+          "model": "Yaris",
+          "year": "2022",
+          "color": "Rojo",
+          "plate": "PR-9058-D"
+        },
+        "license": "CDMX-2022-90581",
+        "zone": "Juárez / Reforma / Polanco",
+        "available": true,
+        "baseRating": 5,
+        "approvedAt": "2026-10-13T01:13:16.443Z"
+      }
+    },
+    {
+      "id": "usr_diego",
+      "role": "driver",
+      "name": "Diego Salazar",
+      "username": "diego.conduce",
+      "email": "pendiente@pinguiriders.app",
+      "phone": "+52 55 7000 8005",
+      "passwordHash": "364b23d41b01935094fecc870504c1a9b7f13f540193a7233e47cd7c9d313f79",
+      "status": "pending",
+      "createdAt": "2026-12-13T01:13:16.443Z",
+      "location": {
+        "lat": 19.475,
+        "lng": -99.235,
+        "address": "Av. Lomas Verdes 100, Naucalpan, Edo. Méx."
+      },
+      "driver": {
+        "vehicle": {
+          "make": "Volkswagen",
+          "model": "Vento",
+          "year": "2018",
+          "color": "Negro",
+          "plate": "PR-3310-E"
+        },
+        "license": "EDOMEX-2018-33105",
+        "zone": "Naucalpan / Satélite",
+        "available": false,
+        "baseRating": 5,
+        "approvedAt": null
+      }
+    }
+  ],
+  "rides": [
+    {
+      "id": "ride_seed_1",
+      "code": "PR-8F2A",
+      "clientId": "usr_ana",
+      "driverId": "usr_sofia",
+      "type": "ride",
+      "status": "completed",
+      "pickup": {
+        "lat": 19.4194,
+        "lng": -99.161,
+        "address": "Av. Álvaro Obregón 99, Roma Norte, CDMX"
+      },
+      "dropoff": {
+        "lat": 19.4361,
+        "lng": -99.0719,
+        "address": "Aeropuerto Internacional Benito Juárez, Terminal 2, CDMX"
+      },
+      "distanceKm": 14.6,
+      "durationMin": 36,
+      "notes": "Voy con una maleta grande.",
+      "package": null,
+      "fare": {
+        "currency": "MXN",
+        "type": "ride",
+        "base": 35,
+        "distanceKm": 14.6,
+        "durationMin": 36,
+        "distance": 138.7,
+        "time": 79.2,
+        "subtotal": 252.9,
+        "minimumApplied": false,
+        "minimumFare": 55,
+        "serviceFeePct": 8,
+        "serviceFee": 20.23,
+        "total": 273.13,
+        "driverEarnings": 252.9
+      },
+      "paymentStatus": "paid",
+      "payment": {
+        "methodId": "pm_spei",
+        "methodName": "Transferencia SPEI",
+        "reference": "PR-8F2A",
+        "paidAt": "2026-12-10T22:13:16.443Z"
+      },
+      "rating": {
+        "stars": 5,
+        "comment": "Llegó rapidísimo y el auto impecable. Excelente trato.",
+        "createdAt": "2026-12-10T23:13:16.443Z"
+      },
+      "createdAt": "2026-12-10T20:13:16.443Z",
+      "assignedAt": "2026-12-10T20:13:16.443Z",
+      "startedAt": "2026-12-10T21:13:16.443Z",
+      "completedAt": "2026-12-10T22:13:16.443Z",
+      "assignment": {
+        "distanceToPickupKm": 1.2,
+        "assignedAt": "2026-12-10T20:13:16.443Z",
+        "automatic": true
+      }
+    },
+    {
+      "id": "ride_seed_2",
+      "code": "PR-4C9D",
+      "clientId": "usr_luis",
+      "driverId": "usr_carlos",
+      "type": "delivery",
+      "status": "completed",
+      "pickup": {
+        "lat": 19.35,
+        "lng": -99.162,
+        "address": "Av. Universidad 500, Coyoacán, CDMX"
+      },
+      "dropoff": {
+        "lat": 19.433,
+        "lng": -99.199,
+        "address": "Av. Presidente Masaryk 200, Polanco, CDMX"
+      },
+      "distanceKm": 13.2,
+      "durationMin": 33,
+      "notes": "Entregar en recepción del edificio.",
+      "package": {
+        "description": "Comida para 2 personas",
+        "size": "Mediano",
+        "recipient": "Mariana",
+        "recipientPhone": "+52 55 8888 9999"
+      },
+      "fare": {
+        "currency": "MXN",
+        "type": "delivery",
+        "base": 45,
+        "distanceKm": 13.2,
+        "durationMin": 33,
+        "distance": 92.4,
+        "time": 0,
+        "subtotal": 137.4,
+        "minimumApplied": false,
+        "minimumFare": 55,
+        "serviceFeePct": 8,
+        "serviceFee": 10.99,
+        "total": 148.39,
+        "driverEarnings": 137.4
+      },
+      "paymentStatus": "paid",
+      "payment": {
+        "methodId": "pm_cash",
+        "methodName": "Efectivo",
+        "reference": "PR-4C9D",
+        "paidAt": "2026-12-12T19:13:16.443Z"
+      },
+      "rating": {
+        "stars": 5,
+        "comment": "Pedí delivery y llegó calientito y bien empacado. Muy recomendado.",
+        "createdAt": "2026-12-12T20:13:16.443Z"
+      },
+      "createdAt": "2026-12-12T17:13:16.443Z",
+      "assignedAt": "2026-12-12T18:13:16.443Z",
+      "startedAt": "2026-12-12T18:13:16.443Z",
+      "completedAt": "2026-12-12T19:13:16.443Z",
+      "assignment": {
+        "distanceToPickupKm": 9.6,
+        "assignedAt": "2026-12-12T18:13:16.443Z",
+        "automatic": true
+      }
+    },
+    {
+      "id": "ride_seed_3",
+      "code": "PR-1B7E",
+      "clientId": "usr_carla",
+      "driverId": "usr_miguel",
+      "type": "ride",
+      "status": "completed",
+      "pickup": {
+        "lat": 19.433,
+        "lng": -99.199,
+        "address": "Av. Presidente Masaryk 200, Polanco, CDMX"
+      },
+      "dropoff": {
+        "lat": 19.4326,
+        "lng": -99.1332,
+        "address": "Zócalo, Centro Histórico, CDMX"
+      },
+      "distanceKm": 7.2,
+      "durationMin": 22,
+      "notes": "",
+      "package": null,
+      "fare": {
+        "currency": "MXN",
+        "type": "ride",
+        "base": 35,
+        "distanceKm": 7.2,
+        "durationMin": 22,
+        "distance": 68.4,
+        "time": 48.4,
+        "subtotal": 151.8,
+        "minimumApplied": false,
+        "minimumFare": 55,
+        "serviceFeePct": 8,
+        "serviceFee": 12.14,
+        "total": 163.94,
+        "driverEarnings": 151.8
+      },
+      "paymentStatus": "paid",
+      "payment": {
+        "methodId": "pm_mp",
+        "methodName": "Mercado Pago",
+        "reference": "PR-1B7E",
+        "paidAt": "2026-12-13T23:13:16.443Z"
+      },
+      "rating": {
+        "stars": 4,
+        "comment": "Buen servicio, aunque tardó unos minutos extra por el tráfico.",
+        "createdAt": "2026-12-14T00:13:16.443Z"
+      },
+      "createdAt": "2026-12-13T22:13:16.443Z",
+      "assignedAt": "2026-12-13T22:13:16.443Z",
+      "startedAt": "2026-12-13T22:13:16.443Z",
+      "completedAt": "2026-12-13T23:13:16.443Z",
+      "assignment": {
+        "distanceToPickupKm": 6.1,
+        "assignedAt": "2026-12-13T22:13:16.443Z",
+        "automatic": true
+      }
+    }
+  ],
+  "paymentMethods": [
+    {
+      "id": "pm_cash",
+      "name": "Efectivo",
+      "type": "cash",
+      "bank": "",
+      "accountHolder": "",
+      "accountNumber": "",
+      "reference": "Código del servicio",
+      "link": "",
+      "instructions": "Paga directo al conductor al terminar el servicio. Procura llevar cambio.",
+      "enabled": true,
+      "createdAt": "2026-09-06T01:13:16.443Z"
+    },
+    {
+      "id": "pm_spei",
+      "name": "Transferencia SPEI",
+      "type": "transfer",
+      "bank": "BBVA México",
+      "accountHolder": "PinguiRiders SA de CV",
+      "accountNumber": "0121 8000 1234 5678 90",
+      "reference": "Código del servicio",
+      "link": "",
+      "instructions": "Transfiere el total exacto y envía el comprobante por WhatsApp indicando el código del servicio.",
+      "enabled": true,
+      "createdAt": "2026-09-06T01:13:16.443Z"
+    },
+    {
+      "id": "pm_mp",
+      "name": "Mercado Pago",
+      "type": "wallet",
+      "bank": "Mercado Pago",
+      "accountHolder": "PinguiRiders",
+      "accountNumber": "",
+      "reference": "Código del servicio",
+      "link": "https://link.mercadopago.com.mx/pinguiriders",
+      "instructions": "Paga desde la app o el link. Comparte el comprobante con el código del servicio.",
+      "enabled": true,
+      "createdAt": "2026-09-16T01:13:16.443Z"
+    },
+    {
+      "id": "pm_card",
+      "name": "Tarjeta bancaria",
+      "type": "card",
+      "bank": "",
+      "accountHolder": "PinguiRiders",
+      "accountNumber": "",
+      "reference": "Código del servicio",
+      "link": "https://pinguiriders.app/pago",
+      "instructions": "Solicita el link de pago seguro al conductor o a atención al cliente.",
+      "enabled": true,
+      "createdAt": "2026-09-21T01:13:16.443Z"
+    }
+  ]
+}
