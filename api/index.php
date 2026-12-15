@@ -5,12 +5,7 @@ require __DIR__ . '/lib.php';
 
 function pr_cors(): void
 {
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-    $allowed = pr_config()['allowed_origins'];
-    if ($origin && in_array($origin, $allowed, true)) {
-        header('Access-Control-Allow-Origin: ' . $origin);
-        header('Vary: Origin');
-    }
+    header('Access-Control-Allow-Origin: *');
     header('Access-Control-Allow-Headers: Content-Type, Authorization');
     header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
     header('X-Content-Type-Options: nosniff');
