@@ -1346,46 +1346,6 @@ ul {
   color: var(--text);
 }
 
-.demo-box {
-  margin-top: 24px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 14px;
-  padding: 14px;
-}
-
-.demo-box summary {
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-
-.demo-list {
-  display: grid;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.demo-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: rgba(148, 178, 205, 0.055);
-}
-
-.demo-item .demo-name {
-  font-size: 0.76rem;
-  font-weight: 700;
-}
-
-.demo-item code {
-  color: var(--muted);
-  font-size: 0.66rem;
-}
-
 .dashboard {
   padding: 34px 0 78px;
 }

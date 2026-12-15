@@ -965,15 +965,6 @@ try {
         pr_ok();
     }
 
-    if ($action === 'resetDemo') {
-        $viewer = pr_require_user(['admin']);
-        foreach (['pr_notification_reads', 'pr_notifications', 'pr_sessions', 'pr_devices', 'pr_rides', 'pr_users', 'pr_settings', 'pr_payment_methods'] as $table) {
-            $pdo->exec('DELETE FROM ' . $table);
-        }
-        pr_seed_if_empty($pdo);
-        pr_ok(['db' => pr_snapshot(null)]);
-    }
-
     if ($action === 'exportData') {
         $viewer = pr_require_user(['admin']);
         pr_ok(['db' => pr_snapshot($viewer)]);

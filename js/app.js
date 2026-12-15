@@ -538,7 +538,7 @@ function viewHome(user) {
       <section class="section" id="opiniones">
         <div class="container">
           <div class="section-head">
-            <span class="eyebrow">Opiniones reales de la demo</span>
+            <span class="eyebrow">Opiniones de la comunidad</span>
             <h2>Lo que dicen quienes ya viajaron</h2>
             <p>Las reseñas se generan cuando un cliente califica un servicio completado. Administración y moderación pueden revisarlas.</p>
           </div>
@@ -552,7 +552,7 @@ function viewHome(user) {
             <div>
               <span class="eyebrow">Empieza ahora</span>
               <h2 style="margin-top:14px">La ciudad está a un clic</h2>
-              <p>Solicita tu primer servicio o únete como conductor. Todo el flujo está listo para probarse desde este navegador.</p>
+              <p>Solicita tu primer servicio o únete como conductor desde cualquier dispositivo.</p>
             </div>
             <div class="cta-actions">
               <a class="btn btn-primary" href="${user ? `#${roleHome(user)}` : '#/registro'}">${icon('spark')} ${user ? 'Abrir mi panel' : 'Crear cuenta'}</a>
@@ -613,16 +613,6 @@ function viewLogin() {
           </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary btn-block">${icon('arrow')} Ingresar</button></div>
         </form>
-        <details class="demo-box" open>
-          <summary>Cuentas de demostración</summary>
-          <div class="demo-list">
-            <div class="demo-item"><div><span class="demo-name">Cliente</span><br><code>cliente@pinguiriders.app / Cliente123!</code></div><button type="button" class="btn btn-sm btn-secondary" data-action="fill-demo" data-kind="client">Usar</button></div>
-            <div class="demo-item"><div><span class="demo-name">Conductor</span><br><code>conductor@pinguiriders.app / Conductor123!</code></div><button type="button" class="btn btn-sm btn-secondary" data-action="fill-demo" data-kind="driver">Usar</button></div>
-            <div class="demo-item"><div><span class="demo-name">Moderador</span><br><code>moderador@pinguiriders.app / Staff123!</code></div><button type="button" class="btn btn-sm btn-secondary" data-action="fill-demo" data-kind="moderator">Usar</button></div>
-            <div class="demo-item"><div><span class="demo-name">Atención al cliente</span><br><code>soporte@pinguiriders.app / Staff123!</code></div><button type="button" class="btn btn-sm btn-secondary" data-action="fill-demo" data-kind="support">Usar</button></div>
-          </div>
-          <p class="hint" style="margin-top:12px">Esta demostración funciona en tu navegador. No ingreses contraseñas reales.</p>
-        </details>
         <p class="tiny muted center" style="margin-top:18px">¿Aún no tienes cuenta? <a href="#/registro" style="color:var(--cyan)">Regístrate gratis como cliente</a>.</p>
       </div>
     </div></section>`
@@ -671,7 +661,7 @@ function viewRegister(kind) {
                 : ''
             }
           </div>
-          <label class="check" style="margin-top:18px"><input type="checkbox" required /> Acepto los términos de la demo y el uso de mapas abiertos para ubicar mi servicio.</label>
+          <label class="check" style="margin-top:18px"><input type="checkbox" required /> Acepto los términos y condiciones y el uso de mapas abiertos para ubicar mi servicio.</label>
           ${
             isDriver
               ? `<div class="notice warn" style="margin-top:18px">${icon('shield')}<div><strong>Tu cuenta quedará en revisión.</strong> Podrás iniciar sesión, pero no recibirás servicios hasta que administración apruebe tu alta.</div></div>`
@@ -960,7 +950,7 @@ function viewClientOverview(user) {
           <div class="panel-head"><div><h3>Métodos de pago</h3><p>Configurados por administración.</p></div><a class="btn btn-sm btn-ghost" href="#/cliente/pagos">Detalle ${icon('arrow')}</a></div>
           <div class="panel-body">
             <div class="method-list">${methods.length ? methods.slice(0, 4).map((method) => `<div class="method-option" style="cursor:default"><span class="pay-icon" style="width:34px;height:34px">${icon(PAYMENT_ICONS[method.type] || 'wallet')}</span><div><strong>${esc(method.name)}</strong><span>${esc(method.instructions ? truncate(method.instructions, 70) : 'Disponible para tus servicios')}</span></div></div>`).join('') : '<p class="muted small">Aún no hay métodos de pago publicados.</p>'}</div>
-            <div class="notice" style="margin-top:16px">${icon('shield')}<span>Los pagos de esta demo son informativos. Ningún cargo real se procesa.</span></div>
+            <div class="notice" style="margin-top:16px">${icon('shield')}<span>Los pagos se registran con el método seleccionado para su conciliación.</span></div>
           </div>
         </div>
       </div>
@@ -1717,7 +1707,7 @@ function viewAdminPanel(user, section, base) {
     tarifas: ['Tarifas y costos', 'Ajusta los precios de viajes, delivery y comisión.'],
     resenas: ['Reseñas', 'Opiniones de servicio de viajes y deliveries.'],
     notificaciones: ['Notificaciones', 'Envía avisos a un usuario o a toda la plataforma.'],
-    configuracion: ['Configuración', 'Datos de la empresa, respaldo y mantenimiento de la demo.']
+    configuracion: ['Configuración', 'Datos de la empresa, tarifas, pagos y respaldo de la base de datos.']
   }[section];
   let body = '';
   let mount = null;
@@ -1929,17 +1919,11 @@ function viewAdminPanel(user, section, base) {
         </form>
       </div></div>
       <div class="profile-aside">
-        <div class="panel" style="margin:0"><div class="panel-head"><div><h3>Respaldo de datos</h3><p>La demo guarda todo en localStorage.</p></div></div><div class="panel-body">
+        <div class="panel" style="margin:0"><div class="panel-head"><div><h3>Respaldo de datos</h3><p>Copia completa de la base operativa en formato JSON.</p></div></div><div class="panel-body">
           <div class="method-list">
             <button type="button" class="btn btn-secondary btn-block" data-action="export-data">${icon('download')} Exportar respaldo JSON</button>
-            <button type="button" class="btn btn-secondary btn-block" data-action="import-data">${icon('upload')} Importar respaldo</button>
-            <input type="file" accept="application/json" class="hidden" data-import-file />
           </div>
-          <p class="hint" style="margin-top:12px">Puedes mover la información entre navegadores con el respaldo. Evita compartir contraseñas o datos reales.</p>
-        </div></div>
-        <div class="panel" style="margin:0"><div class="panel-head"><div><h3>Mantenimiento</h3></div></div><div class="panel-body">
-          <div class="notice warn" style="margin-bottom:12px">${icon('alert')}<span>Restablecer borra usuarios, servicios y configuraciones de este navegador y vuelve a cargar la demo.</span></div>
-          <button type="button" class="btn btn-danger btn-block" data-action="reset-demo">${icon('refresh')} Restablecer datos demo</button>
+          <p class="hint" style="margin-top:12px">Descarga una copia de usuarios, servicios, pagos, tarifas y configuración. Guarda el archivo en un lugar seguro.</p>
           <a class="btn btn-secondary btn-block" style="margin-top:10px" href="#/perfil">${icon('user')} Ir a mi perfil</a>
         </div></div>
       </div>
@@ -2152,7 +2136,7 @@ function openPaymentModal(rideId) {
   }
   const body = `<form data-form="pay-ride">
     <input type="hidden" name="rideId" value="${esc(ride.id)}" />
-    <div class="notice info" style="margin-bottom:16px">${icon('info')}<div><strong>Pago de ${esc(ride.code)}</strong><br>Total a pagar: ${money(ride.fare?.total, ride.fare?.currency)}. Esta demo no procesa cobros reales; registra el pago para completar el flujo.</div></div>
+    <div class="notice info" style="margin-bottom:16px">${icon('info')}<div><strong>Pago de ${esc(ride.code)}</strong><br>Total a pagar: ${money(ride.fare?.total, ride.fare?.currency)}. Registra el pago con el método y la referencia correspondientes para su conciliación.</div></div>
     <div class="method-list">${methods
       .map(
         (method, index) => `<label class="method-option"><input type="radio" name="methodId" value="${esc(method.id)}" ${index === 0 ? 'checked' : ''} required /><span><strong>${esc(method.name)}</strong><span>${esc(method.instructions || 'Método de pago disponible')}</span>${method.accountNumber ? `<span>Cuenta: ${esc(method.accountNumber)}</span>` : ''}${method.link ? `<span>Link: ${esc(method.link)}</span>` : ''}</span></label>`
@@ -2268,17 +2252,22 @@ function gotoSection(id) {
   location.hash = '#/';
 }
 
-function exportData() {
-  const blob = new Blob([Store.exportData()], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = `pinguiriders-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast('Respaldo JSON descargado.', 'success');
+async function exportData() {
+  try {
+    const text = await Store.exportData();
+    const blob = new Blob([text], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `pinguiriders-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('Respaldo JSON descargado.', 'success');
+  } catch (error) {
+    showToast(error.message || 'No se pudo generar el respaldo.', 'error');
+  }
 }
 
 async function handleProfileGeolocate(button) {
@@ -2737,23 +2726,6 @@ async function handleClick(event) {
       gotoSection(target.dataset.scroll);
       return;
     }
-    if (action === 'fill-demo') {
-      const accounts = {
-        client: ['cliente@pinguiriders.app', 'Cliente123!'],
-        driver: ['conductor@pinguiriders.app', 'Conductor123!'],
-        moderator: ['moderador@pinguiriders.app', 'Staff123!'],
-        support: ['soporte@pinguiriders.app', 'Staff123!']
-      };
-      const account = accounts[target.dataset.kind];
-      const form = document.querySelector('form[data-form="login"]');
-      if (account && form) {
-        form.elements.identifier.value = account[0];
-        form.elements.password.value = account[1];
-        form.elements.password.focus();
-        showToast('Cuenta demo cargada. Presiona Ingresar.', 'info');
-      }
-      return;
-    }
     if (action === 'toggle-password') {
       const input = document.getElementById(target.dataset.target);
       if (!input) return;
@@ -3016,24 +2988,7 @@ async function handleClick(event) {
       return;
     }
     if (action === 'export-data') {
-      exportData();
-      return;
-    }
-    if (action === 'import-data') {
-      document.querySelector('[data-import-file]')?.click();
-      return;
-    }
-    if (action === 'reset-demo') {
-      const confirmed = await confirmDialog({
-        title: 'Restablecer datos demo',
-        message: 'Se borrarán los cambios de este navegador y se cargarán de nuevo las cuentas y servicios de demostración.',
-        confirmLabel: 'Restablecer',
-        danger: true
-      });
-      if (!confirmed) return;
-      await Store.resetDemo();
-      showToast('Datos demo restablecidos. Inicia sesión de nuevo.', 'success');
-      location.hash = '#/login';
+      await exportData();
       return;
     }
     if (action === 'admin-set-status') {
@@ -3111,27 +3066,6 @@ function handleChange(event) {
       render();
     });
     return;
-  }
-  if (target.matches('[data-import-file]')) {
-    const file = target.files?.[0];
-    if (!file) return;
-    file
-      .text()
-      .then(async (text) => {
-        const confirmed = await confirmDialog({
-          title: 'Importar respaldo',
-          message: 'Se reemplazarán todos los datos actuales de este navegador. ¿Deseas continuar?',
-          confirmLabel: 'Importar',
-          danger: true
-        });
-        target.value = '';
-        if (!confirmed) return;
-        Store.importData(text);
-        Store.logout();
-        showToast('Respaldo importado. Inicia sesión con una cuenta del respaldo.', 'success');
-        location.hash = '#/login';
-      })
-      .catch((error) => showToast(error.message || 'El archivo no es un respaldo válido.', 'error'));
   }
 }
 

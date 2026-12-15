@@ -448,12 +448,10 @@ export const Store = {
     return write(db);
   },
 
-  exportData() {
-    return JSON.stringify(read(), null, 2);
-  },
-
-  importData() {
-    throw new Error('La importación de respaldos se administra desde el servidor.');
+  async exportData() {
+    const token = getToken();
+    const data = await apiFetch('exportData', undefined, token);
+    return JSON.stringify(data.db || {}, null, 2);
   },
 
   getSessionUser() {
@@ -635,18 +633,6 @@ export const Store = {
 
   async deleteReview(rideId) {
     return mutate('deleteReview', { rideId });
-  },
-
-  async resetDemo() {
-    const result = await mutate('resetDemo', {});
-    clearSession();
-    try {
-      const data = await apiFetch('public');
-      state = data.db;
-    } catch {
-      state = null;
-    }
-    return result;
   },
 
   async getNotifications() {

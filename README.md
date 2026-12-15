@@ -28,24 +28,16 @@ Plataforma de movilidad y delivery con clientes, conductores, equipo interno y a
 - Tarifas de viaje/delivery, comisión, velocidad promedio y factor de ruta.
 - Métodos de pago, ajuste de costos, asignación manual y estados de pago.
 - Avisos y notificaciones generales o dirigidas a un usuario.
-- Respaldo/restauración de datos y restablecimiento de la base.
+- Exportación de respaldo completo de la base operativa en JSON.
 
 ### Notificaciones y app Android
 - La web consulta avisos cada 20 segundos y muestra campana con contador.
 - La APK guarda el token de sesión, inicia un servicio en primer plano y consulta avisos cada 60 segundos.
 - Los avisos enviados por administración (generales o por usuario) llegan a la app y abren la bandeja de notificaciones.
 
-## Cuentas de demostración
+## Cuentas
 
-| Rol | Usuario | Contraseña |
-| --- | --- | --- |
-| Cliente | `cliente@pinguiriders.app` | `Cliente123!` |
-| Conductor aprobado | `conductor@pinguiriders.app` | `Conductor123!` |
-| Moderador | `moderador@pinguiriders.app` | `Staff123!` |
-| Atención al cliente | `soporte@pinguiriders.app` | `Staff123!` |
-| Conductor pendiente | `pendiente@pinguiriders.app` | `Conductor123!` |
-
-La cuenta administradora usa el usuario `H3RNYS`; su contraseña se mantiene fuera de la interfaz y de este documento.
+La base de producción se inicializa únicamente con la cuenta administradora `H3RNYS`. Los clientes y conductores crean sus propias cuentas desde la web o la app; las altas de conductor quedan pendientes hasta que administración las aprueba. Las contraseñas de demostración fueron eliminadas de la interfaz y de los datos iniciales.
 
 ## Arquitectura
 
@@ -59,13 +51,15 @@ js/ui.js                   Iconos SVG, toasts, modales y confirmaciones
 js/app.js                  Router por hash, vistas, formularios y acciones
 api/index.php              Router JSON, CORS, autenticación y acciones
 api/lib.php                PDO, esquema, seed, sesiones, tarifas, asignación y notificaciones
-api/seed.json              Datos iniciales de demostración
+api/seed.json              Datos iniciales de producción (solo cuenta administradora)
 api/config.sample.php      Plantilla de configuración; copiar a config.php y no versionar
 android/                   Proyecto Android (WebView + servicio de notificaciones)
 .github/workflows/         GitHub Pages y build del APK
 ```
 
 La API usa tablas MySQL con prefijo `pr_` (`pr_users`, `pr_sessions`, `pr_rides`, `pr_settings`, `pr_payment_methods`, `pr_notifications`, `pr_notification_reads`, `pr_devices`). La sesión se envía como `Authorization: Bearer <token>`.
+
+En producción la API usa la base de datos MySQL dedicada `if0_43254718_PinguiRiders` en el hosting de InfinityFree. El esquema y la carga inicial se crean automáticamente en el primer acceso a la API.
 
 ## Ejecutar localmente
 
@@ -97,10 +91,11 @@ Abre `http://127.0.0.1:8000/`. La API crea el esquema y carga `api/seed.json` en
 
 ## Despliegue web
 
-1. Copia `api/config.sample.php` a `api/config.php` en el servidor con las credenciales MySQL reales.
-2. Sube a la raíz del sitio: `index.html`, `styles.css`, `favicon.svg`, `.htaccess`, `js/`, `api/` y `download/pinguiriders.apk`.
-3. Verifica que `api/config.php` exista en el servidor y que `api/.htaccess` esté activo.
+1. Copia `api/config.sample.php` a `api/config.php` en el servidor con las credenciales MySQL reales (base `if0_43254718_PinguiRiders`).
+2. Sube a la raíz del sitio (`/pinguiriders.totalh.net/htdocs` en el FTP): `index.html`, `styles.css`, `favicon.svg`, `.htaccess`, `js/`, `api/` y `download/pinguiriders.apk`.
+3. Verifica que `api/config.php` exista en el servidor y que `api/.htaccess` bloquee su lectura pública.
 4. Abre `https://pinguiriders.totalh.net/api/index.php?action=public` para confirmar que responde `{"ok":true,...}`.
+5. No subas `api/seed.dev.json` ni archivos de prueba al hosting.
 
 Variables de entorno opcionales para la API: `PINGUI_DB_DSN`, `PINGUI_DB_USER`, `PINGUI_DB_PASS`.
 
@@ -133,3 +128,4 @@ El APK queda en `android/app/build/outputs/apk/debug/app-debug.apk`.
 - Los mapas, geocodificación y rutas dependen de OpenStreetMap/Nominatim/OSRM. Si fallan, la app usa respaldo local.
 - Los pagos son informativos: registran el estado y el método, no procesan cobros reales.
 - No subas `api/config.php`, contraseñas ni tokens al repositorio.
+- El APK se descarga desde la portada, el pie de página y la sección de la app en la web: `https://pinguiriders.totalh.net/download/pinguiriders.apk`.
