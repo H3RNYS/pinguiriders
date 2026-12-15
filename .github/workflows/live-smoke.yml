@@ -21,5 +21,8 @@ jobs:
           npm install --no-save --no-package-lock playwright@1.47.2
           npx playwright install --with-deps chromium
 
+      - name: Check CORS headers
+        run: curl -sS -D - -o /dev/null -H 'Origin: https://h3rnys.github.io' 'https://pinguiriders.totalh.net/api/index.php?action=public'
+
       - name: Run live smoke test
         run: node tests/live-smoke.cjs

@@ -17,7 +17,14 @@ async function main() {
   console.log('home:', await page.locator('h1').first().innerText());
 
   await page.evaluate(() => { location.hash = '#/login'; });
-  await page.waitForSelector('#login-identifier', { timeout: 20000 });
+  try {
+    await page.waitForSelector('#login-identifier', { timeout: 20000 });
+  } catch (error) {
+    const boot = await page.locator('.boot-screen').innerText().catch(() => 'no boot screen');
+    console.error('LOGIN VIEW FAILED. boot=', boot);
+    console.error('console errors=', errors);
+    throw error;
+  }
   await page.fill('#login-identifier', 'cliente@pinguiriders.app');
   await page.fill('#login-password', 'Cliente123!');
   await page.click('form[data-form="login"] button[type="submit"]');
