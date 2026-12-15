@@ -217,7 +217,7 @@ function footer(user) {
             <h4>Plataforma</h4>
             <a href="#/registro">Registro de cliente</a>
             <a href="#/registro/conductor">Alta de conductor</a>
-            <a href="download/pinguiriders.apk">${icon('download', 'inline-icon')} App Android (APK)</a>
+            <a href="https://pinguiriders.totalh.net/download/pinguiriders.apk">${icon('download', 'inline-icon')} App Android (APK)</a>
             ${panel}
           </div>
           <div class="footer-col">
