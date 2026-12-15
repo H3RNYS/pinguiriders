@@ -3216,7 +3216,11 @@ async function boot() {
   try {
     await Store.init();
   } catch (error) {
-    root.innerHTML = `<div class="boot-screen"><div><h1>PinguiRiders</h1><p>No pudimos iniciar la base local. Revisa que el navegador permita almacenamiento.</p><p class="tiny muted">${esc(error.message || '')}</p></div></div>`;
+    if (location.hostname.endsWith('github.io')) {
+      location.replace('https://pinguiriders.totalh.net/');
+      return;
+    }
+    root.innerHTML = `<div class="boot-screen"><div><h1>PinguiRiders</h1><p>No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.</p><p class="tiny muted">${esc(error.message || '')}</p></div></div>`;
     return;
   }
   setupEvents();
