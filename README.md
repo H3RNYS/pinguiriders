@@ -1,37 +1,39 @@
 # PinguiRiders
 
-Plataforma web de viajes y delivery estilo Uber, construida como SPA estática (HTML, CSS y JavaScript sin build step). Incluye registro libre de clientes, alta de conductores bajo aprobación, panel administrativo con roles internos, mapas OpenStreetMap, asignación automática al conductor disponible más cercano, pagos configurables, tarifas ajustables y reseñas de servicio.
+Plataforma de movilidad y delivery con clientes, conductores, equipo interno y administración. La aplicación web es una SPA de HTML/CSS/JavaScript sin build step, respaldada por una API PHP con MySQL, y cuenta con una app Android (WebView + notificaciones).
+
+- Web publicada: https://pinguiriders.totalh.net/
+- Espejo GitHub Pages: https://h3rnys.github.io/pinguiriders/ (redirige al hosting si la API no está accesible)
+- APK Android: https://pinguiriders.totalh.net/download/pinguiriders.apk
+- Release APK: https://github.com/H3RNYS/pinguiriders/releases/tag/v1.0.0
 
 ## Funcionalidades
 
 ### Cliente
-- Registro gratuito con correo, teléfono y ubicación habitual.
-- Solicitud de **viaje** o **delivery** con origen, destino, notas y datos del paquete.
-- Búsqueda de direcciones con Nominatim, selección de puntos en el mapa y ruta calculada con OSRM (con respaldo local si el servicio no responde).
-- Desglose de tarifa antes de confirmar: base, distancia, tiempo, mínimo, comisión y total.
-- Asignación automática al conductor aprobado, disponible y más cercano. Los conductores con un servicio activo quedan excluidos.
-- Seguimiento del servicio, pago con métodos publicados por administración, cancelación y calificación de servicios completados.
+- Registro con correo, teléfono y ubicación habitual.
+- Solicitud de viaje o delivery con origen, destino, notas y datos del paquete.
+- Búsqueda de direcciones con Nominatim, mapa Leaflet y rutas OSRM con respaldo local.
+- Desglose de tarifa antes de confirmar.
+- Asignación automática al conductor aprobado, disponible y más cercano.
+- Seguimiento, cancelación, pago con métodos publicados y calificación.
 
 ### Conductor
-- Registro con vehículo, licencia, zona y ubicación. La cuenta queda **pendiente de aprobación**.
-- Panel de solicitud en revisión mientras administración decide.
-- Una vez aprobado: disponibilidad en línea/fuera de línea, actualización de ubicación, servicios asignados, inicio/cierre de servicio, liberación con reasignación y ganancias.
-- Historial de servicios y promedio de calificación.
+- Registro con vehículo, licencia, zona y ubicación; la cuenta queda pendiente de aprobación.
+- Disponibilidad en línea, actualización de ubicación, servicios asignados, inicio/cierre, liberación y ganancias.
+- Historial y promedio de calificación.
 
 ### Administración
-- Acceso exclusivo con la cuenta administradora (`H3RNYS`). La contraseña no se publica en el repositorio ni en la interfaz; se comparte de forma privada.
-- Resumen operativo, solicitudes, conductores, usuarios, pagos, tarifas, reseñas y configuración.
-- Aprobación o rechazo de conductores.
-- Creación de usuarios internos y asignación de roles **Moderador** y **Atención al cliente**.
-- Configuración de métodos de pago (efectivo, transferencia, billetera digital, tarjeta): alta, edición, activación/desactivación y eliminación.
-- Ajuste de todas las tarifas de viajes y delivery, comisión, velocidad promedio, factor de ruta, moneda y locale.
-- Ajuste del costo final de cualquier servicio.
-- Asignación manual de conductor y cambio de estado del servicio y del pago.
-- Respaldo/restauración de datos en JSON y restablecimiento de la demo.
+- Resumen operativo, solicitudes, conductores, usuarios y reseñas.
+- Aprobación/rechazo de conductores y gestión de usuarios internos.
+- Tarifas de viaje/delivery, comisión, velocidad promedio y factor de ruta.
+- Métodos de pago, ajuste de costos, asignación manual y estados de pago.
+- Avisos y notificaciones generales o dirigidas a un usuario.
+- Respaldo/restauración de datos y restablecimiento de la base.
 
-### Roles internos
-- **Moderador**: resumen, solicitudes, conductores (solo revisión; no aprueba altas), usuarios y reseñas.
-- **Atención al cliente**: resumen, solicitudes, usuarios y métodos de pago (solo lectura). Puede actualizar estados de pago desde el detalle del servicio.
+### Notificaciones y app Android
+- La web consulta avisos cada 20 segundos y muestra campana con contador.
+- La APK guarda el token de sesión, inicia un servicio en primer plano y consulta avisos cada 60 segundos.
+- Los avisos enviados por administración (generales o por usuario) llegan a la app y abren la bandeja de notificaciones.
 
 ## Cuentas de demostración
 
@@ -43,45 +45,91 @@ Plataforma web de viajes y delivery estilo Uber, construida como SPA estática (
 | Atención al cliente | `soporte@pinguiriders.app` | `Staff123!` |
 | Conductor pendiente | `pendiente@pinguiriders.app` | `Conductor123!` |
 
-La cuenta de administración usa el usuario `H3RNYS` y su contraseña se mantiene fuera de la interfaz y de este documento.
+La cuenta administradora usa el usuario `H3RNYS`; su contraseña se mantiene fuera de la interfaz y de este documento.
+
+## Arquitectura
+
+```text
+index.html                 Entrada de la SPA, fuentes, Leaflet CDN
+styles.css                 Diseño responsive y componentes
+favicon.svg                Icono web
+js/store.js                Cliente de API, sesión, caché de lecturas y mutaciones
+js/maps.js                 Leaflet, tiles OSM, Nominatim y OSRM
+js/ui.js                   Iconos SVG, toasts, modales y confirmaciones
+js/app.js                  Router por hash, vistas, formularios y acciones
+api/index.php              Router JSON, CORS, autenticación y acciones
+api/lib.php                PDO, esquema, seed, sesiones, tarifas, asignación y notificaciones
+api/seed.json              Datos iniciales de demostración
+api/config.sample.php      Plantilla de configuración; copiar a config.php y no versionar
+android/                   Proyecto Android (WebView + servicio de notificaciones)
+.github/workflows/         GitHub Pages y build del APK
+```
+
+La API usa tablas MySQL con prefijo `pr_` (`pr_users`, `pr_sessions`, `pr_rides`, `pr_settings`, `pr_payment_methods`, `pr_notifications`, `pr_notification_reads`, `pr_devices`). La sesión se envía como `Authorization: Bearer <token>`.
 
 ## Ejecutar localmente
 
-No requiere instalación de dependencias. Sirve la carpeta con cualquier servidor estático:
+Requisitos: PHP 8.0+ con `pdo_mysql` o `pdo_sqlite`, y un navegador.
+
+1. Copia la configuración:
 
 ```bash
-python3 -m http.server 4173
+cp api/config.sample.php api/config.php
 ```
 
-Abre `http://localhost:4173/`.
+2. Para desarrollo rápido con SQLite, usa:
 
-Los datos de la demo se guardan en `localStorage` del navegador (`pinguiriders:db:v1`) y la sesión en `sessionStorage` (`pinguiriders:session:v1`), por lo que cada pestaña mantiene su propia sesión. La cuenta administradora puede restablecer la demo desde **Configuración**.
-
-## Despliegue en GitHub Pages
-
-El repositorio incluye el workflow `.github/workflows/deploy-pages.yml`. Al hacer push a `main` (o ejecutar el workflow manualmente):
-
-1. Se publica el contenido estático en GitHub Pages.
-2. La URL esperada es `https://h3rnys.github.io/pinguiriders/`.
-3. Si Pages no está habilitado, el workflow solicita habilitarlo con `actions/configure-pages`.
-
-## Estructura del proyecto
-
-```text
-index.html                 Estructura base, fuentes, Leaflet CDN y entrada de la app
-styles.css                 Diseño responsive oscuro y estilos de todos los paneles
-favicon.svg                Icono de marca
-js/store.js                Modelo de datos, seed, autenticación, roles, tarifas, pagos, reseñas
-js/maps.js                 Leaflet, tiles OSM, geocodificación Nominatim, rutas OSRM
-js/ui.js                   Iconos SVG, toasts, modales y confirmaciones
-js/app.js                  Router por hash, vistas, formularios y acciones
-.nojekyll                  Evita procesamiento Jekyll en GitHub Pages
-.github/workflows/         Publicación automática en GitHub Pages
+```php
+'dsn' => 'sqlite:/tmp/pinguiriders.sqlite',
+'user' => null,
+'pass' => null,
 ```
 
-## Notas y limitaciones de la demo
+3. Sirve la raíz del proyecto con PHP:
 
-- Es una demostración 100% frontend: la autenticación, los roles y los datos viven en el navegador y no están protegidos por un backend real. No debe usarse con datos personales, contraseñas reales ni pagos reales.
-- Los pagos son informativos: registrar un pago solo actualiza el estado del servicio en la base local.
-- Los mapas, la búsqueda de direcciones y las rutas dependen de servicios públicos de OpenStreetMap (tiles), Nominatim y OSRM. Si alguno falla, la app sigue funcionando con direcciones y cálculo local de respaldo.
-- Para producción se recomienda mover la lógica de negocio y autenticación a un backend, usar sesiones seguras y almacenamiento persistente.
+```bash
+php -S 127.0.0.1:8000 -t .
+```
+
+Abre `http://127.0.0.1:8000/`. La API crea el esquema y carga `api/seed.json` en el primer acceso.
+
+`api/config.php` está en `.gitignore` y `api/.htaccess` bloquea su lectura pública.
+
+## Despliegue web
+
+1. Copia `api/config.sample.php` a `api/config.php` en el servidor con las credenciales MySQL reales.
+2. Sube a la raíz del sitio: `index.html`, `styles.css`, `favicon.svg`, `.htaccess`, `js/`, `api/` y `download/pinguiriders.apk`.
+3. Verifica que `api/config.php` exista en el servidor y que `api/.htaccess` esté activo.
+4. Abre `https://pinguiriders.totalh.net/api/index.php?action=public` para confirmar que responde `{"ok":true,...}`.
+
+Variables de entorno opcionales para la API: `PINGUI_DB_DSN`, `PINGUI_DB_USER`, `PINGUI_DB_PASS`.
+
+## Android
+
+La app Android está en `android/` y carga `https://pinguiriders.totalh.net/`.
+
+- `MainActivity` configura WebView, permisos de notificaciones y el puente `AndroidBridge` (`setSession`, `clearSession`, `getSession`).
+- `NotificationService` corre en primer plano, consulta la API de notificaciones y publica avisos nuevos.
+- El workflow `.github/workflows/build-apk.yml` compila el APK de depuración y lo publica como artefacto `pinguiriders-apk`.
+
+Para construir manualmente:
+
+```bash
+cd android
+gradle assembleDebug
+```
+
+El APK queda en `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+## Pruebas realizadas
+
+- Pruebas de integración locales contra SQLite: login, creación/asignación de viaje, inicio/cierre, calificación, pago, avisos y lectura.
+- Prueba remota en el hosting MySQL: todos los flujos anteriores con datos reales y limpieza posterior.
+- Prueba E2E en navegador local: login cliente, solicitud con asignación automática, aviso administrativo, campana y marcado de leídos.
+- Build del APK en GitHub Actions completado correctamente.
+
+## Notas
+
+- Los mapas, geocodificación y rutas dependen de OpenStreetMap/Nominatim/OSRM. Si fallan, la app usa respaldo local.
+- Los pagos son informativos: registran el estado y el método, no procesan cobros reales.
+- No subas `api/config.php`, contraseñas ni tokens al repositorio.
