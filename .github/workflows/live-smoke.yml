@@ -2,6 +2,10 @@ name: Live smoke test
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'tests/live-smoke.cjs'
+      - '.github/workflows/live-smoke.yml'
 
 permissions:
   contents: read
