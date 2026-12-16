@@ -221,7 +221,7 @@ function footer(user) {
             <h4>Plataforma</h4>
             <a href="#/registro">Registro de cliente</a>
             <a href="#/registro/conductor">Alta de conductor</a>
-            <a href="https://pinguiriders.totalh.net/download/pinguiriders.apk?v=103">${icon('download', 'inline-icon')} App Android (APK)</a>
+            <a href="https://pinguiriders.totalh.net/download/pinguiriders.apk?v=104">${icon('download', 'inline-icon')} App Android (APK)</a>
             ${panel}
           </div>
           <div class="footer-col">
@@ -424,7 +424,7 @@ function viewHome(user) {
             <div class="hero-actions">
               <a class="btn btn-primary" href="${primaryHref}">${icon('navigation')} ${primaryLabel}</a>
               <a class="btn btn-secondary" href="${secondaryHref}">${icon(user?.role === 'client' ? 'package' : 'car')} ${secondaryLabel}</a>
-              <a class="btn btn-ghost" href="https://pinguiriders.totalh.net/download/pinguiriders.apk?v=103">${icon('download')} App Android</a>
+              <a class="btn btn-ghost" href="https://pinguiriders.totalh.net/download/pinguiriders.apk?v=104">${icon('download')} App Android</a>
             </div>
             <div class="hero-trust">
               <div>${icon('check')} Registro de cliente gratis</div>
@@ -726,6 +726,7 @@ function panelTabs(user, active) {
     const items = [
       ['overview', 'Resumen', 'chart', '#/conductor'],
       ['historial', 'Historial', 'route', '#/conductor/historial'],
+      ['pagos', 'Pagos', 'wallet', '#/conductor/pagos'],
       ['perfil', 'Perfil', 'user', '#/perfil']
     ];
     return `<nav class="dash-tabs">${items.map(([key, label, iconName, href]) => `<a class="${active === key ? 'active' : ''}" href="${href}">${icon(iconName)} ${label}</a>`).join('')}</nav>`;
@@ -805,12 +806,11 @@ function renderActiveRideCard(ride, viewer) {
   const isDriver = viewer === 'driver';
   const isClient = viewer === 'client';
   const unpaid = ride.paymentStatus !== 'paid' && ride.paymentStatus !== 'refunded';
-  const paymentMethods = Store.getPaymentMethods(true);
+  const paymentMethods = ride.driver?.paymentMethods || [];
   let side = '';
 
   if (isClient) {
-    const canSubmitPayment = unpaid && ride.paymentStatus !== 'review' && ride.status !== 'cancelled';
-    const rejection = ride.paymentStatus === 'rejected' ? String(ride.payment?.rejectionReason || '').trim() : '';
+    const canSubmitPayment = unpaid && ride.status !== 'cancelled' && ride.driver && paymentMethods.length;
     side = `
       <div class="fare-box">
         <h4>Desglose del costo</h4>
@@ -823,12 +823,11 @@ function renderActiveRideCard(ride, viewer) {
           ${paymentBadge(ride.paymentStatus)}
         </div>
         ${ride.payment ? `<p class="tiny muted" style="margin-top:8px">${esc(ride.payment.methodName || 'Método registrado')} · ref. ${esc(ride.payment.reference || ride.code)}</p>` : ''}
-        ${ride.payment?.submittedAt ? `<p class="tiny muted" style="margin-top:4px">Enviado a revisión: ${formatDate(ride.payment.submittedAt)}</p>` : ''}
+        ${ride.payment?.paidAt ? `<p class="tiny muted" style="margin-top:4px">Pagado: ${formatDate(ride.payment.paidAt)}</p>` : ''}
       </div>
-      ${ride.paymentStatus === 'review' ? `<div class="notice info">${icon('clock')}<div><strong>Pago en revisión.</strong><br>Administración está validando tu comprobante. Espera la aprobación para completar el pago.</div></div>` : ''}
-      ${rejection ? `<div class="notice danger">${icon('alert')}<div><strong>Pago rechazado.</strong><br>${esc(rejection)}</div></div>` : ''}
-      ${canSubmitPayment && paymentMethods.length ? `<button type="button" class="btn btn-primary btn-block" data-action="open-payment" data-id="${esc(ride.id)}">${icon('wallet')} ${ride.paymentStatus === 'rejected' ? 'Reenviar comprobante' : 'Enviar pago a revisión'}</button>` : ''}
-      ${unpaid && ride.paymentStatus !== 'review' && !paymentMethods.length ? `<div class="notice warn">${icon('alert')}<span>Administración aún no ha habilitado métodos de pago.</span></div>` : ''}
+      ${canSubmitPayment ? `<button type="button" class="btn btn-primary btn-block" data-action="open-payment" data-id="${esc(ride.id)}">${icon('wallet')} Pagar al conductor</button>` : ''}
+      ${unpaid && ride.driver && !paymentMethods.length ? `<div class="notice warn">${icon('alert')}<div><strong>Tu conductor aún no ha registrado métodos de pago.</strong><br>Puedes contactarlo directamente para coordinar el pago.</div></div>` : ''}
+      ${unpaid && !ride.driver ? `<div class="notice info">${icon('clock')}<span>Cuando se asigne un conductor podrás pagarle directamente.</span></div>` : ''}
       ${['searching', 'assigned'].includes(ride.status) ? `<button type="button" class="btn btn-danger btn-block" data-action="cancel-ride" data-id="${esc(ride.id)}">${icon('x')} Cancelar solicitud</button>` : ''}
       <a class="btn btn-secondary btn-block" href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${ride.pickup?.lat},${ride.pickup?.lng};${ride.dropoff?.lat},${ride.dropoff?.lng}" target="_blank" rel="noopener">${icon('external')} Ver ruta en OpenStreetMap</a>`;
   }
@@ -843,7 +842,7 @@ function renderActiveRideCard(ride, viewer) {
       ${clientChipHtml(ride.client)}
       <div class="card-soft" style="padding:14px">
         <div class="chip-row" style="justify-content:space-between"><span class="tiny muted">Pago del cliente</span>${paymentBadge(ride.paymentStatus)}</div>
-        ${ride.payment ? `<p class="tiny muted" style="margin-top:6px">${esc(ride.payment.methodName || 'Método registrado')} · ref. ${esc(ride.payment.reference || ride.code)}</p>` : '<p class="tiny muted" style="margin-top:6px">El cliente podrá pagar al finalizar.</p>'}
+        ${ride.payment ? `<p class="tiny muted" style="margin-top:6px">${esc(ride.payment.methodName || 'Método registrado')} · ref. ${esc(ride.payment.reference || ride.code)}</p>` : '<p class="tiny muted" style="margin-top:6px">El cliente podrá pagarte directo con tus métodos.</p>'}
       </div>
       ${ride.status === 'assigned' ? `<button type="button" class="btn btn-primary btn-block" data-action="start-ride" data-id="${esc(ride.id)}">${icon('navigation')} Iniciar servicio</button><button type="button" class="btn btn-danger btn-block" data-action="decline-ride" data-id="${esc(ride.id)}">${icon('x')} No puedo atender</button>` : ''}
       ${ride.status === 'in_progress' ? `<button type="button" class="btn btn-primary btn-block" data-action="complete-ride" data-id="${esc(ride.id)}">${icon('check')} Completar servicio</button>` : ''}
@@ -908,7 +907,7 @@ function clientRidesTable(rides) {
 }
 
 function paymentMethodsCards(methods) {
-  if (!methods.length) return emptyState('Sin métodos de pago', 'Administración todavía no ha configurado métodos de pago.', 'wallet');
+  if (!methods.length) return emptyState('Sin métodos de pago', 'El conductor todavía no ha registrado métodos de pago.', 'wallet');
   return `<div class="pay-grid">${methods
     .map(
       (method) => `<article class="pay-card">
@@ -937,7 +936,7 @@ function viewClientOverview(user) {
   const active = Store.getClientActiveRide(user.id);
   const stats = Store.getClientStats(user.id);
   const rides = Store.getClientRides(user.id).slice(0, 6);
-  const methods = Store.getPaymentMethods(true);
+  const methods = active?.driver?.paymentMethods || [];
   return {
     title: 'Panel de cliente',
     html: `<section class="dashboard"><div class="container">
@@ -956,10 +955,10 @@ function viewClientOverview(user) {
           <div class="panel-body flush">${clientRidesTable(rides)}</div>
         </div>
         <div class="panel" style="margin-bottom:0">
-          <div class="panel-head"><div><h3>Métodos de pago</h3><p>Configurados por administración.</p></div><a class="btn btn-sm btn-ghost" href="#/cliente/pagos">Detalle ${icon('arrow')}</a></div>
+          <div class="panel-head"><div><h3>Métodos de pago</h3><p>Los métodos de tu conductor asignado.</p></div><a class="btn btn-sm btn-ghost" href="#/cliente/pagos">Detalle ${icon('arrow')}</a></div>
           <div class="panel-body">
-            <div class="method-list">${methods.length ? methods.slice(0, 4).map((method) => `<div class="method-option" style="cursor:default"><span class="pay-icon" style="width:34px;height:34px">${icon(PAYMENT_ICONS[method.type] || 'wallet')}</span><div><strong>${esc(method.name)}</strong><span>${esc(method.instructions ? truncate(method.instructions, 70) : 'Disponible para tus servicios')}</span></div></div>`).join('') : '<p class="muted small">Aún no hay métodos de pago publicados.</p>'}</div>
-            <div class="notice" style="margin-top:16px">${icon('shield')}<span>Los pagos se registran con el método seleccionado para su conciliación.</span></div>
+            <div class="method-list">${methods.length ? methods.slice(0, 4).map((method) => `<div class="method-option" style="cursor:default"><span class="pay-icon" style="width:34px;height:34px">${icon(PAYMENT_ICONS[method.type] || 'wallet')}</span><div><strong>${esc(method.name)}</strong><span>${esc(method.instructions ? truncate(method.instructions, 70) : 'Pago directo al conductor')}</span></div></div>`).join('') : '<p class="muted small">Cuando tengas un conductor asignado verás aquí sus métodos de pago.</p>'}</div>
+            <div class="notice" style="margin-top:16px">${icon('wallet')}<span>Los pagos se envían directamente al conductor del servicio.</span></div>
           </div>
         </div>
       </div>
@@ -985,31 +984,24 @@ function viewClientServices(user) {
 }
 
 function viewClientPayments(user) {
-  const methods = Store.getPaymentMethods(true);
   const rides = Store.getClientRides(user.id);
   const paidRides = rides.filter((ride) => ride.paymentStatus === 'paid');
-  const reviewRides = rides.filter((ride) => ride.paymentStatus === 'review');
-  const rejectedRides = rides.filter((ride) => ride.paymentStatus === 'rejected');
-  const active = Store.getClientActiveRide(user.id);
-  const due = active && !['paid', 'refunded', 'review'].includes(active.paymentStatus) ? active : null;
-  const reviewRows = reviewRides.length
-    ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Enviado</th><th>Método</th><th>Referencia</th><th>Total</th><th>Estatus</th></tr></thead><tbody>${reviewRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${formatDate(ride.payment?.submittedAt)}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td><td>${paymentBadge(ride.paymentStatus)}</td></tr>`).join('')}</tbody></table></div>`
-    : emptyState('Sin pagos en revisión', 'Cuando envíes un comprobante aparecerá aquí mientras administración lo valida.', 'clock');
-  const rejectedCards = rejectedRides.length
-    ? `<div class="method-list">${rejectedRides.map((ride) => `<div class="notice danger">${icon('alert')}<div><strong>Servicio ${esc(ride.code)} · ${money(ride.fare?.total, ride.fare?.currency)}</strong><br>${esc(ride.payment?.rejectionReason || 'Administración rechazó el pago.')}<div class="form-actions" style="margin-top:8px"><button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(ride.id)}">Enviar nuevo comprobante</button></div></div></div>`).join('')}</div>`
-    : '';
+  const pendingRides = rides.filter((ride) => !['paid', 'refunded'].includes(ride.paymentStatus) && ['assigned', 'in_progress', 'completed'].includes(ride.status));
+  const due = pendingRides[0] || null;
+  const methods = due?.driver?.paymentMethods || [];
   return {
     title: 'Pagos',
     html: `<section class="dashboard"><div class="container">
-      ${dashHead('Panel de cliente', 'Pagos', 'Envía tu comprobante, espera la aprobación de administración y consulta tu historial.')}
+      ${dashHead('Panel de cliente', 'Pagos', 'Paga directamente al conductor de tu servicio y consulta tu historial.')}
       ${panelTabs(user, 'pagos')}
-      ${due ? `<div class="notice warn" style="margin-bottom:18px">${icon('wallet')}<div><strong>Servicio ${esc(due.code)} con pago pendiente.</strong> Total ${money(due.fare?.total, due.fare?.currency)}. <button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(due.id)}">Enviar pago</button></div></div>` : ''}
-      ${reviewRides.length ? `<div class="notice info" style="margin-bottom:18px">${icon('clock')}<div><strong>Tienes ${reviewRides.length} pago${reviewRides.length === 1 ? '' : 's'} en revisión.</strong> Administración lo aprobará o rechazará con un comentario.</div></div>` : ''}
-      ${rejectedCards ? `<div class="panel"><div class="panel-head"><div><h3>Pagos rechazados</h3><p>Revisa el motivo y envía un nuevo comprobante.</p></div></div><div class="panel-body">${rejectedCards}</div></div>` : ''}
-      <div class="panel"><div class="panel-head"><div><h3>Pagos en revisión</h3><p>Comprobantes enviados que esperan aprobación de administración.</p></div></div><div class="panel-body flush">${reviewRows}</div></div>
-      <div class="panel"><div class="panel-head"><div><h3>Métodos para pagar</h3><p>Administración puede activar, desactivar o actualizar estos datos.</p></div></div><div class="panel-body">${paymentMethodsCards(methods)}</div></div>
-      <div class="panel"><div class="panel-head"><div><h3>Pagos registrados</h3><p>Historial de servicios con pago aprobado.</p></div></div><div class="panel-body flush">
-        ${paidRides.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Fecha</th><th>Método</th><th>Referencia</th><th>Total</th></tr></thead><tbody>${paidRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${formatDate(ride.payment?.approvedAt || ride.payment?.paidAt || ride.completedAt)}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Sin pagos registrados', 'Cuando administración apruebe un pago aparecerá en este historial.', 'wallet')}
+      <div class="notice info" style="margin-bottom:18px">${icon('wallet')}<div><strong>Los pagos son directos al conductor.</strong><br>Elige uno de los métodos registrados por tu conductor; el pago se registra al instante sin revisión de administración.</div></div>
+      ${due ? `<div class="notice warn" style="margin-bottom:18px">${icon('wallet')}<div><strong>Servicio ${esc(due.code)} con pago pendiente.</strong> Total ${money(due.fare?.total, due.fare?.currency)}${due.driver ? ` · Conductor: ${esc(due.driver.name)}` : ''}. ${methods.length ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(due.id)}">Pagar al conductor</button>` : ''}</div></div>` : ''}
+      ${pendingRides.length > 1 ? `<div class="panel"><div class="panel-head"><div><h3>Servicios por pagar</h3><p>Servicios con conductor asignado que aún no registran pago.</p></div></div><div class="panel-body flush"><div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Conductor</th><th>Estado</th><th>Total</th><th></th></tr></thead><tbody>${pendingRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.driver?.name || 'Sin asignar')}</td><td>${paymentBadge(ride.paymentStatus)}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td><td><div class="table-actions">${ride.driver?.paymentMethods?.length ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(ride.id)}">Pagar</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div></div></div>` : ''}
+      <div class="panel"><div class="panel-head"><div><h3>Métodos del conductor</h3><p>${due?.driver ? `Datos de ${esc(due.driver.name)} para recibir tu pago.` : 'Se muestran cuando tienes un conductor asignado con pago pendiente.'}</p></div></div><div class="panel-body">
+        ${due?.driver ? paymentMethodsCards(methods) : emptyState('Sin método por mostrar', 'Cuando tengas un servicio asignado verás aquí los métodos de tu conductor.', 'wallet')}
+      </div></div>
+      <div class="panel"><div class="panel-head"><div><h3>Pagos registrados</h3><p>Historial de servicios pagados directamente al conductor.</p></div></div><div class="panel-body flush">
+        ${paidRides.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Conductor</th><th>Método</th><th>Referencia</th><th>Fecha</th><th>Total</th></tr></thead><tbody>${paidRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.payment?.driverName || ride.driver?.name || '—')}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${formatDate(ride.payment?.paidAt || ride.payment?.submittedAt || ride.completedAt)}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Sin pagos registrados', 'Cuando pagues un servicio aparecerá en este historial.', 'wallet')}
       </div></div>
     </div></section>`
   };
@@ -1031,7 +1023,6 @@ function viewClientRequest(user) {
     };
   }
 
-  const methods = Store.getPaymentMethods(true);
   return {
     title: 'Solicitar servicio',
     html: `<section class="dashboard"><div class="container">
@@ -1099,8 +1090,8 @@ function viewClientRequest(user) {
             <p class="hint" data-role="req-drivers" style="margin-top:12px">Selecciona un origen para ver conductores disponibles.</p>
             <button type="submit" class="btn btn-primary btn-block" id="request-submit" disabled>${icon('navigation')} Solicitar y asignar conductor</button>
             <div class="notice" style="margin-top:14px">${icon('shield')}<span>La asignación es automática al conductor aprobado, disponible y más cercano. Los conductores con un servicio activo quedan excluidos.</span></div>
-            <div class="notice info" style="margin-top:12px">${icon('wallet')}<span>Al solicitar podrás enviar tu pago. Administración lo revisará y lo aprobará o rechazará con un comentario.</span></div>
-            <p class="hint">${methods.length ? `Métodos de pago disponibles: ${esc(methods.map((method) => method.name).join(', '))}.` : 'Administración aún no publica métodos de pago.'}</p>
+            <div class="notice info" style="margin-top:12px">${icon('wallet')}<span>Al asignarse un conductor podrás pagarle directamente con los métodos que él haya registrado.</span></div>
+            <p class="hint">Pago directo al conductor, sin validación de administración.</p>
           </aside>
         </div>
       </form>
@@ -1445,6 +1436,7 @@ function driverRidesTable(rides) {
 function viewDriver(user, section) {
   if (user.status !== 'active') return viewDriverPending(user);
   if (section === 'historial') return viewDriverHistory(user);
+  if (section === 'pagos') return viewDriverPayments(user);
   return viewDriverOverview(user);
 }
 
@@ -1542,6 +1534,42 @@ function viewDriverHistory(user) {
         ${statCard('Deliveries', stats.deliveries, 'Entregas', 'package')}
       </div>
       <div class="panel"><div class="panel-body flush">${driverRidesTable(rides)}</div></div>
+    </div></section>`
+  };
+}
+
+function viewDriverPayments(user) {
+  const methods = Array.isArray(user.driver?.paymentMethods) ? user.driver.paymentMethods : [];
+  const rides = Store.getDriverRides(user.id);
+  const paidRides = rides.filter((ride) => ride.paymentStatus === 'paid');
+  const pendingRides = rides.filter((ride) => !['paid', 'refunded'].includes(ride.paymentStatus) && ['assigned', 'in_progress', 'completed'].includes(ride.status));
+  return {
+    title: 'Pagos del conductor',
+    html: `<section class="dashboard"><div class="container">
+      ${dashHead('Panel de conductor', 'Pagos', 'Registra tus métodos de pago para que los clientes te paguen directamente.')}
+      ${panelTabs(user, 'pagos')}
+      <div class="notice info" style="margin-bottom:18px">${icon('wallet')}<div><strong>Los pagos van directo a ti.</strong><br>Los clientes verán los métodos que actives aquí al pagar un servicio asignado. No hay validación de administración.</div></div>
+      <div class="panel">
+        <div class="panel-head"><div><h3>Mis métodos de pago</h3><p>Agrega cuentas, billeteras o efectivo para recibir pagos.</p></div><button type="button" class="btn btn-sm btn-primary" data-action="add-driver-method">${icon('plus')} Agregar método</button></div>
+        <div class="panel-body">
+          ${methods.length ? `<div class="pay-grid">${methods.map((method) => `<article class="pay-card">
+            <div class="pay-head"><span class="pay-icon">${icon(PAYMENT_ICONS[method.type] || 'wallet')}</span><div><strong>${esc(method.name)}</strong><span class="tiny muted">${method.enabled !== false ? 'Visible para clientes' : 'Oculto'}</span></div></div>
+            <div class="details">
+              ${method.bank ? `<span><b>Banco:</b> ${esc(method.bank)}</span>` : ''}
+              ${method.accountHolder ? `<span><b>Titular:</b> ${esc(method.accountHolder)}</span>` : ''}
+              ${method.accountNumber ? `<span><b>Cuenta:</b> ${esc(method.accountNumber)}</span>` : ''}
+              ${method.reference ? `<span><b>Referencia:</b> ${esc(method.reference)}</span>` : ''}
+              ${method.link ? `<span><b>Link:</b> ${esc(truncate(method.link, 42))}</span>` : ''}
+            </div>
+            <p>${esc(method.instructions || 'Sin instrucciones adicionales.')}</p>
+            <div class="pay-foot"><div class="chip-row">${method.enabled !== false ? '<span class="badge badge-completed">Activo</span>' : '<span class="badge">Inactivo</span>'}<span class="spacer"></span><button type="button" class="btn btn-sm btn-ghost" data-action="edit-driver-method" data-id="${esc(method.id)}">${icon('edit')} Editar</button><button type="button" class="btn btn-sm btn-ghost" data-action="toggle-driver-method" data-id="${esc(method.id)}">${method.enabled !== false ? 'Ocultar' : 'Mostrar'}</button><button type="button" class="btn btn-sm btn-ghost" data-action="delete-driver-method" data-id="${esc(method.id)}">${icon('trash')}</button></div></div>
+          </article>`).join('')}</div>` : emptyState('Sin métodos de pago', 'Agrega al menos un método para que los clientes puedan pagarte.', 'wallet')}
+        </div>
+      </div>
+      <div class="panel"><div class="panel-head"><div><h3>Pagos recibidos</h3><p>Servicios que los clientes ya pagaron directamente.</p></div><span class="badge ${paidRides.length ? 'badge-paid' : ''}">${paidRides.length} pagados</span></div><div class="panel-body flush">
+        ${paidRides.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Cliente</th><th>Método</th><th>Referencia</th><th>Fecha</th><th>Total</th></tr></thead><tbody>${paidRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.client?.name || 'Cliente')}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${formatDate(ride.payment?.paidAt || ride.payment?.submittedAt)}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Aún sin pagos recibidos', 'Cuando un cliente registre su pago aparecerá aquí.', 'wallet')}
+      </div></div>
+      ${pendingRides.length ? `<div class="panel"><div class="panel-head"><div><h3>Pagos pendientes</h3><p>Servicios activos o completados que aún no registran pago.</p></div></div><div class="panel-body flush"><div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Cliente</th><th>Estado</th><th>Total</th></tr></thead><tbody>${pendingRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}</td><td>${esc(ride.client?.name || 'Cliente')}</td><td>${paymentBadge(ride.paymentStatus)}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td></tr>`).join('')}</tbody></table></div></div></div>` : ''}
     </div></section>`
   };
 }
@@ -1744,7 +1772,7 @@ function viewAdminPanel(user, section, base) {
     solicitudes: ['Solicitudes', 'Revisa, asigna y ajusta los servicios de la plataforma.'],
     conductores: ['Conductores', 'Aprueba altas y revisa la disponibilidad de la flota.'],
     usuarios: ['Usuarios', 'Gestiona cuentas, roles internos y accesos.'],
-    pagos: ['Métodos de pago', 'Datos que verán los clientes para pagar sus servicios.'],
+    pagos: ['Pagos directos', 'Consulta pagos registrados y los métodos de pago de cada conductor.'],
     tarifas: ['Tarifas y costos', 'Ajusta los precios de viajes, delivery y comisión.'],
     resenas: ['Reseñas', 'Opiniones de servicio de viajes y deliveries.'],
     notificaciones: ['Notificaciones', 'Envía avisos a un usuario o a toda la plataforma.'],
@@ -1847,25 +1875,22 @@ function viewAdminPanel(user, section, base) {
   }
 
   if (section === 'pagos') {
-    const methods = Store.getPaymentMethods(false);
-    const pendingPayments = Store.getAllRides().filter((ride) => ride.paymentStatus === 'review');
-    const pendingPaymentsPanel = `<div class="panel"><div class="panel-head"><div><h3>Pagos por aprobar</h3><p>Comprobantes enviados por clientes que esperan aprobación o rechazo.</p></div><span class="badge ${pendingPayments.length ? 'badge-review' : ''}">${pendingPayments.length} en revisión</span></div><div class="panel-body flush">
-      ${pendingPayments.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Cliente</th><th>Método</th><th>Referencia</th><th>Total</th><th>Enviado</th><th></th></tr></thead><tbody>${pendingPayments.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.client?.name || 'Cliente')}<span class="cell-sub">${esc(ride.client?.phone || '')}</span></td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td><td>${formatDate(ride.payment?.submittedAt)}</td><td><div class="table-actions"><button type="button" class="btn btn-sm btn-primary" data-action="approve-payment" data-id="${esc(ride.id)}">Aprobar</button><button type="button" class="btn btn-sm btn-danger" data-action="reject-payment" data-id="${esc(ride.id)}">Rechazar</button></div></td></tr>`).join('')}</tbody></table></div>` : emptyState('Sin pagos por aprobar', 'Los comprobantes enviados por clientes aparecerán aquí.', 'wallet')}
-    </div></div>`;
-    body = `${pendingPaymentsPanel}<div class="panel"><div class="panel-head"><div><h3>Métodos de pago publicados</h3><p>Los clientes verán los métodos habilitados al pagar un servicio asignado.</p></div>${isAdmin ? `<button type="button" class="btn btn-sm btn-primary" data-action="add-method">${icon('plus')} Agregar método</button>` : '<span class="badge">Solo lectura</span>'}</div><div class="panel-body">
-      ${methods.length ? `<div class="pay-grid">${methods.map((method) => `<article class="pay-card">
-        <div class="pay-head"><span class="pay-icon">${icon(PAYMENT_ICONS[method.type] || 'wallet')}</span><div><strong>${esc(method.name)}</strong><span class="tiny muted">${method.enabled ? 'Habilitado' : 'Deshabilitado'}</span></div></div>
-        <div class="details">
-          ${method.bank ? `<span><b>Banco:</b> ${esc(method.bank)}</span>` : ''}
-          ${method.accountHolder ? `<span><b>Titular:</b> ${esc(method.accountHolder)}</span>` : ''}
-          ${method.accountNumber ? `<span><b>Cuenta:</b> ${esc(method.accountNumber)}</span>` : ''}
-          ${method.reference ? `<span><b>Referencia:</b> ${esc(method.reference)}</span>` : ''}
-          ${method.link ? `<span><b>Link:</b> ${esc(truncate(method.link, 42))}</span>` : ''}
-        </div>
-        <p>${esc(method.instructions || 'Sin instrucciones adicionales.')}</p>
-        ${isAdmin ? `<div class="pay-foot"><div class="chip-row">${method.enabled ? '<span class="badge badge-completed">Activo</span>' : '<span class="badge">Inactivo</span>'}<span class="spacer"></span><button type="button" class="btn btn-sm btn-ghost" data-action="edit-method" data-id="${esc(method.id)}">${icon('edit')} Editar</button><button type="button" class="btn btn-sm btn-ghost" data-action="toggle-method" data-id="${esc(method.id)}">${method.enabled ? 'Desactivar' : 'Activar'}</button><button type="button" class="btn btn-sm btn-ghost" data-action="delete-method" data-id="${esc(method.id)}">${icon('trash')}</button></div></div>` : ''}
-      </article>`).join('')}</div>` : emptyState('Sin métodos de pago', 'Agrega un método para que los clientes puedan pagar.', 'wallet')}
-    </div></div>`;
+    const drivers = Store.getDrivers().filter((driver) => driver.status === 'active');
+    const allRides = Store.getAllRides();
+    const paidRides = allRides.filter((ride) => ride.paymentStatus === 'paid');
+    const pendingRides = allRides.filter((ride) => ride.driverId && !['paid', 'refunded'].includes(ride.paymentStatus));
+    body = `<div class="notice info" style="margin-bottom:18px">${icon('wallet')}<div><strong>Pagos directos a conductores.</strong><br>Los clientes pagan directamente con los métodos que registra su conductor. No existe aprobación ni rechazo de administración.</div></div>
+      ${pendingRides.length ? `<div class="notice warn" style="margin-bottom:18px">${icon('clock')}<span>${pendingRides.length} servicio${pendingRides.length === 1 ? '' : 's'} asignado${pendingRides.length === 1 ? '' : 's'} aún sin pago registrado.</span></div>` : ''}
+      <div class="panel"><div class="panel-head"><div><h3>Pagos registrados</h3><p>Pagos directos confirmados por los clientes.</p></div><span class="badge ${paidRides.length ? 'badge-paid' : ''}">${paidRides.length} pagados</span></div><div class="panel-body flush">
+        ${paidRides.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Cliente</th><th>Conductor</th><th>Método</th><th>Referencia</th><th>Fecha</th><th>Total</th></tr></thead><tbody>${paidRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.client?.name || 'Cliente')}</td><td>${esc(ride.payment?.driverName || ride.driver?.name || '—')}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${formatDate(ride.payment?.paidAt || ride.payment?.submittedAt)}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Sin pagos registrados', 'Los pagos directos de clientes a conductores aparecerán aquí.', 'wallet')}
+      </div></div>
+      <div class="panel"><div class="panel-head"><div><h3>Métodos de pago de conductores</h3><p>Cada conductor agrega y administra sus propios métodos desde su panel.</p></div></div><div class="panel-body flush">
+        ${drivers.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Conductor</th><th>Métodos activos</th><th>Detalle</th></tr></thead><tbody>${drivers.map((driver) => {
+          const methods = Array.isArray(driver.driver?.paymentMethods) ? driver.driver.paymentMethods : [];
+          const activeMethods = methods.filter((method) => method.enabled !== false);
+          return `<tr><td><span class="cell-strong">${esc(driver.name)}</span><span class="cell-sub">${esc(driver.phone || driver.email)}</span></td><td>${activeMethods.length ? activeMethods.map((method) => `<span class="badge no-dot badge-cyan">${esc(method.name)}</span>`).join(' ') : '<span class="badge">Sin métodos</span>'}</td><td>${methods.length ? `${methods.length} registrado${methods.length === 1 ? '' : 's'}${activeMethods.length !== methods.length ? ` · ${methods.length - activeMethods.length} oculto${methods.length - activeMethods.length === 1 ? '' : 's'}` : ''}` : '—'}</td></tr>`;
+        }).join('')}</tbody></table></div>` : emptyState('Sin conductores activos', 'Cuando un conductor esté aprobado podrá registrar sus métodos de pago.', 'car')}
+      </div></div>`;
   }
 
   if (section === 'tarifas') {
@@ -2033,13 +2058,10 @@ function openRideModal(rideId, viewer = 'client') {
   if (!user) return;
   const canManage = ['admin', 'moderator', 'support'].includes(user.role);
   const canEditFare = user.role === 'admin';
-  const canPayment = ['admin', 'support'].includes(user.role);
   const canStatus = ['admin', 'moderator'].includes(user.role);
   const canAssign = ['admin', 'moderator'].includes(user.role) && ['searching', 'assigned'].includes(ride.status);
   const isClient = user.id === ride.clientId;
   const isDriver = user.id === ride.driverId;
-  const methods = Store.getPaymentMethods(false);
-  const method = ride.payment?.methodId ? methods.find((item) => item.id === ride.payment.methodId) : null;
   const available = canAssign
     ? Store.getAvailableDrivers(ride.pickup).filter((driver) => driver.id !== ride.driverId)
     : [];
@@ -2080,26 +2102,14 @@ function openRideModal(rideId, viewer = 'client') {
       </div>`
     : '';
 
-  const paymentActions = canPayment
-    ? `<div class="card-soft" style="padding:16px;margin-top:14px">
-        <span class="label">Revisión del pago</span>
-        ${ride.paymentStatus === 'review' ? `<div class="notice info" style="margin-top:8px">${icon('clock')}<span>El cliente envió un comprobante. Aprueba o rechaza el pago con un comentario.</span></div><div class="chip-row" style="margin-top:8px"><button type="button" class="btn btn-sm btn-primary" data-action="approve-payment" data-id="${esc(ride.id)}">${icon('check')} Aprobar pago</button><button type="button" class="btn btn-sm btn-danger" data-action="reject-payment" data-id="${esc(ride.id)}">${icon('x')} Rechazar pago</button></div>` : `<div class="chip-row" style="margin-top:8px">
-          <button type="button" class="btn btn-sm btn-secondary" data-action="admin-set-payment" data-id="${esc(ride.id)}" data-status="paid">${icon('check')} Pagado</button>
-          <button type="button" class="btn btn-sm btn-secondary" data-action="admin-set-payment" data-id="${esc(ride.id)}" data-status="pending">${icon('clock')} Pendiente</button>
-          <button type="button" class="btn btn-sm btn-secondary" data-action="admin-set-payment" data-id="${esc(ride.id)}" data-status="refunded">${icon('refresh')} Reembolsado</button>
-        </div>`}
-      </div>`
-    : '';
-
-  const canClientPay = !['paid', 'refunded', 'review'].includes(ride.paymentStatus) && ['searching', 'assigned', 'in_progress', 'completed'].includes(ride.status);
+  const canClientPay = !['paid', 'refunded'].includes(ride.paymentStatus) && ['assigned', 'in_progress', 'completed'].includes(ride.status) && ride.driver && ride.driver.paymentMethods?.length;
   const clientActions = isClient
     ? `<div class="card-soft" style="padding:16px;margin-top:14px">
         <span class="label">Acciones del cliente</span>
         <div class="chip-row" style="margin-top:8px">
-          ${canClientPay ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(ride.id)}">${icon('wallet')} ${ride.paymentStatus === 'rejected' ? 'Reenviar comprobante' : 'Enviar pago a revisión'}</button>` : ''}
+          ${canClientPay ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(ride.id)}">${icon('wallet')} Pagar al conductor</button>` : ''}
           ${['searching', 'assigned'].includes(ride.status) ? `<button type="button" class="btn btn-sm btn-danger" data-action="cancel-ride" data-id="${esc(ride.id)}">${icon('x')} Cancelar</button>` : ''}
         </div>
-        ${ride.paymentStatus === 'review' ? '<p class="hint" style="margin-top:10px">Pago en revisión por administración.</p>' : ''}
         ${ride.status === 'completed' && !ride.rating ? ratingFormHtml(ride) : ''}
         ${ride.rating ? `<p class="hint" style="margin-top:10px">Tu opinión: ${starsHtml(ride.rating.stars)} ${esc(ride.rating.comment || '')}</p>` : ''}
       </div>`
@@ -2116,11 +2126,8 @@ function openRideModal(rideId, viewer = 'client') {
     : '';
 
   const paymentInfo = ride.payment
-    ? `<div class="fare-line"><span>Estatus</span><span>${paymentBadge(ride.paymentStatus)}</span></div><div class="fare-line"><span>Método</span><span>${esc(ride.payment.methodName || '—')}</span></div><div class="fare-line"><span>Referencia</span><span>${esc(ride.payment.reference || '—')}</span></div>${ride.payment.submittedAt ? `<div class="fare-line"><span>Enviado</span><span>${formatDate(ride.payment.submittedAt)}</span></div>` : ''}${ride.payment.approvedAt ? `<div class="fare-line"><span>Aprobado</span><span>${formatDate(ride.payment.approvedAt)}</span></div>` : ''}${ride.payment.rejectionReason ? `<div class="fare-line"><span>Motivo del rechazo</span><span>${esc(ride.payment.rejectionReason)}</span></div>` : ''}`
+    ? `<div class="fare-line"><span>Estatus</span><span>${paymentBadge(ride.paymentStatus)}</span></div><div class="fare-line"><span>Método</span><span>${esc(ride.payment.methodName || '—')}</span></div><div class="fare-line"><span>Referencia</span><span>${esc(ride.payment.reference || '—')}</span></div>${ride.payment.paidAt || ride.payment.submittedAt ? `<div class="fare-line"><span>Pagado</span><span>${formatDate(ride.payment.paidAt || ride.payment.submittedAt)}</span></div>` : ''}${ride.payment.driverName ? `<div class="fare-line"><span>Conductor</span><span>${esc(ride.payment.driverName)}</span></div>` : ''}`
     : '<p class="hint">El servicio aún no registra un pago.</p>';
-  const methodDetails = method
-    ? `<p class="hint" style="margin-top:8px">${esc(method.instructions || '')}${method.accountNumber ? ` · Cuenta: ${esc(method.accountNumber)}` : ''}${method.link ? ` · ${esc(method.link)}` : ''}</p>`
-    : '';
 
   const body = `<div class="map-box" data-map="modal-ride" style="margin-bottom:18px"></div>
     <div class="grid-2" style="gap:18px;align-items:start">
@@ -2147,12 +2154,10 @@ function openRideModal(rideId, viewer = 'client') {
         <div class="card-soft" style="padding:16px;margin-top:14px">
           <span class="label">Pago</span>
           ${paymentInfo}
-          ${methodDetails}
         </div>
         ${assignForm}
         ${fareForm}
         ${statusActions}
-        ${paymentActions}
         ${clientActions}
         ${driverActions}
       </div>
@@ -2185,22 +2190,21 @@ function openPaymentModal(rideId) {
   const ride = Store.getRide(rideId);
   const user = Store.getSessionUser();
   if (!ride || !user) return;
-  const methods = Store.getPaymentMethods(true);
+  const methods = ride.driver?.paymentMethods || [];
   clearModalMap();
   if (ride.paymentStatus === 'paid') {
     openModal({
-      title: `Pago aprobado · ${ride.code}`,
+      title: `Pago registrado · ${ride.code}`,
       subtitle: `${typeLabel(ride.type)} · ${money(ride.fare?.total, ride.fare?.currency)}`,
       body: `<div class="notice success">${icon('check')}<div><strong>Este servicio ya está pagado.</strong><br>Método: ${esc(ride.payment?.methodName || '—')} · Referencia: ${esc(ride.payment?.reference || '—')}</div></div>`,
       footer: '<button type="button" class="btn btn-secondary" data-close-modal>Cerrar</button>'
     });
     return;
   }
-  if (ride.paymentStatus === 'review') {
+  if (!ride.driver) {
     openModal({
-      title: `Pago en revisión · ${ride.code}`,
-      subtitle: `${typeLabel(ride.type)} · ${money(ride.fare?.total, ride.fare?.currency)}`,
-      body: `<div class="notice info">${icon('clock')}<div><strong>Tu pago está en revisión.</strong><br>Administración validará el comprobante y te avisará cuando lo apruebe o rechace.</div></div>`,
+      title: 'Sin conductor asignado',
+      body: `<div class="notice info">${icon('clock')}<div><strong>Aún no hay conductor asignado.</strong><br>Cuando se asigne uno podrás pagarle directamente con sus métodos.</div></div>`,
       footer: '<button type="button" class="btn btn-secondary" data-close-modal>Cerrar</button>'
     });
     return;
@@ -2208,47 +2212,26 @@ function openPaymentModal(rideId) {
   if (!methods.length) {
     openModal({
       title: 'Sin métodos de pago',
-      body: `<div class="notice warn">${icon('alert')}<div><strong>Administración aún no publica métodos de pago.</strong><br>Contacta a atención al cliente para completar el pago de ${esc(ride.code)}.</div></div>`,
+      body: `<div class="notice warn">${icon('alert')}<div><strong>${esc(ride.driver.name)} aún no ha registrado métodos de pago.</strong><br>Contacta directamente al conductor para coordinar el pago de ${esc(ride.code)}.</div></div>`,
       footer: '<button type="button" class="btn btn-secondary" data-close-modal>Cerrar</button>'
     });
     return;
   }
-  const rejected = ride.paymentStatus === 'rejected'
-    ? `<div class="notice danger" style="margin-bottom:16px">${icon('alert')}<div><strong>Pago anterior rechazado.</strong><br>${esc(ride.payment?.rejectionReason || 'Administración rechazó el comprobante.')}</div></div>`
-    : '';
   const body = `<form data-form="pay-ride">
     <input type="hidden" name="rideId" value="${esc(ride.id)}" />
-    ${rejected}
-    <div class="notice info" style="margin-bottom:16px">${icon('info')}<div><strong>Envía el pago de ${esc(ride.code)} a revisión</strong><br>Total a pagar: ${money(ride.fare?.total, ride.fare?.currency)}. Elige el método, registra la referencia y espera la aprobación de administración.</div></div>
+    <div class="notice info" style="margin-bottom:16px">${icon('wallet')}<div><strong>Pago directo a ${esc(ride.driver.name)}</strong><br>Total a pagar: ${money(ride.fare?.total, ride.fare?.currency)}. Elige uno de sus métodos y registra la referencia. El pago queda registrado al instante.</div></div>
     <div class="method-list">${methods
       .map(
-        (method, index) => `<label class="method-option"><input type="radio" name="methodId" value="${esc(method.id)}" ${index === 0 ? 'checked' : ''} required /><span><strong>${esc(method.name)}</strong><span>${esc(method.instructions || 'Método de pago disponible')}</span>${method.accountNumber ? `<span>Cuenta: ${esc(method.accountNumber)}</span>` : ''}${method.link ? `<span>Link: ${esc(method.link)}</span>` : ''}</span></label>`
+        (method, index) => `<label class="method-option"><input type="radio" name="methodId" value="${esc(method.id)}" ${index === 0 ? 'checked' : ''} required /><span><strong>${esc(method.name)}</strong><span>${esc(method.instructions || 'Método de pago del conductor')}</span>${method.bank ? `<span>Banco: ${esc(method.bank)}</span>` : ''}${method.accountHolder ? `<span>Titular: ${esc(method.accountHolder)}</span>` : ''}${method.accountNumber ? `<span>Cuenta: ${esc(method.accountNumber)}</span>` : ''}${method.link ? `<span>Link: ${esc(method.link)}</span>` : ''}</span></label>`
       )
       .join('')}</div>
     <div class="field" style="margin-top:16px"><label>Referencia o comprobante</label><input class="input" name="reference" value="${esc(ride.payment?.reference || ride.code)}" placeholder="Código o folio del pago" required /></div>
-    <div class="form-actions"><button type="submit" class="btn btn-primary">${icon('wallet')} Enviar pago a revisión</button></div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">${icon('wallet')} Confirmar pago al conductor</button></div>
   </form>`;
   openModal({
     title: `Pagar servicio ${ride.code}`,
     subtitle: `${typeLabel(ride.type)} · ${money(ride.fare?.total, ride.fare?.currency)}`,
     body,
-    footer: '<button type="button" class="btn btn-secondary" data-close-modal>Cancelar</button>'
-  });
-}
-
-function openRejectPaymentModal(rideId) {
-  const ride = Store.getRide(rideId);
-  if (!ride) return;
-  clearModalMap();
-  openModal({
-    title: `Rechazar pago · ${ride.code}`,
-    subtitle: `${typeLabel(ride.type)} · ${money(ride.fare?.total, ride.fare?.currency)}`,
-    body: `<form data-form="reject-payment">
-      <input type="hidden" name="rideId" value="${esc(ride.id)}" />
-      <div class="notice warn" style="margin-bottom:16px">${icon('alert')}<span>El cliente recibirá el motivo del rechazo y podrá enviar un nuevo comprobante.</span></div>
-      <div class="field"><label>Motivo del rechazo</label><textarea class="textarea" name="comment" rows="4" required placeholder="Ej. La referencia no coincide con el pago recibido."></textarea></div>
-      <div class="form-actions"><button type="submit" class="btn btn-danger">${icon('x')} Rechazar pago</button></div>
-    </form>`,
     footer: '<button type="button" class="btn btn-secondary" data-close-modal>Cancelar</button>'
   });
 }
@@ -2279,6 +2262,31 @@ function openPaymentMethodModal(method = null) {
     title: method ? 'Editar método de pago' : 'Agregar método de pago',
     subtitle: 'Los clientes verán estos datos al pagar un servicio.',
     body: `<form data-form="payment-method">
+      ${method ? `<input type="hidden" name="id" value="${esc(method.id)}" />` : ''}
+      <div class="form-grid">
+        <div class="field"><label>Nombre</label><input class="input" name="name" value="${esc(m.name || '')}" required /></div>
+        <div class="field"><label>Tipo</label><select class="select" name="type">${[['cash', 'Efectivo'], ['transfer', 'Transferencia'], ['wallet', 'Billetera digital'], ['card', 'Tarjeta']].map(([value, label]) => `<option value="${value}" ${m.type === value ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
+        <div class="field"><label>Banco / proveedor</label><input class="input" name="bank" value="${esc(m.bank || '')}" /></div>
+        <div class="field"><label>Titular</label><input class="input" name="accountHolder" value="${esc(m.accountHolder || '')}" /></div>
+        <div class="field span-2"><label>Cuenta / CLABE / teléfono</label><input class="input" name="accountNumber" value="${esc(m.accountNumber || '')}" /></div>
+        <div class="field"><label>Referencia sugerida</label><input class="input" name="reference" value="${esc(m.reference || 'Código del servicio')}" /></div>
+        <div class="field"><label>Enlace de pago</label><input class="input" name="link" value="${esc(m.link || '')}" placeholder="https://" /></div>
+        <div class="field span-2"><label>Instrucciones para el cliente</label><textarea class="textarea" name="instructions">${esc(m.instructions || '')}</textarea></div>
+        <label class="check span-2"><input type="checkbox" name="enabled" ${m.enabled !== false ? 'checked' : ''} /> Mostrar este método a los clientes</label>
+      </div>
+      <div class="form-actions"><button type="submit" class="btn btn-primary">${icon('check')} ${method ? 'Guardar método' : 'Agregar método'}</button></div>
+    </form>`,
+    footer: '<button type="button" class="btn btn-secondary" data-close-modal>Cancelar</button>'
+  });
+}
+
+function openDriverPaymentMethodModal(method = null) {
+  clearModalMap();
+  const m = method || { type: 'transfer', enabled: true };
+  openModal({
+    title: method ? 'Editar método de pago' : 'Agregar método de pago',
+    subtitle: 'Solo los clientes de tus servicios verán estos datos para pagarte.',
+    body: `<form data-form="driver-payment-method">
       ${method ? `<input type="hidden" name="id" value="${esc(method.id)}" />` : ''}
       <div class="form-grid">
         <div class="field"><label>Nombre</label><input class="input" name="name" value="${esc(m.name || '')}" required /></div>
@@ -2654,6 +2662,30 @@ async function handleSubmit(event) {
       render();
     }
 
+    if (type === 'driver-payment-method') {
+      setButtonBusy(submit, true, 'Guardando…');
+      const methodId = form.elements.id?.value || null;
+      const result = await Store.saveDriverPaymentMethod({
+        id: methodId,
+        name: form.elements.name.value,
+        type: form.elements.type.value,
+        bank: form.elements.bank.value,
+        accountHolder: form.elements.accountHolder.value,
+        accountNumber: form.elements.accountNumber.value,
+        reference: form.elements.reference.value,
+        link: form.elements.link.value,
+        instructions: form.elements.instructions.value,
+        enabled: form.elements.enabled.checked
+      });
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return;
+      }
+      closeModal();
+      showToast(methodId ? 'Método de pago actualizado.' : 'Método de pago agregado.', 'success');
+      render();
+    }
+
     if (type === 'pricing') {
       setButtonBusy(submit, true, 'Guardando…');
       const result = await Store.savePricing(readPricingForm(form));
@@ -2731,19 +2763,7 @@ async function handleSubmit(event) {
         return;
       }
       closeModal();
-      showToast('Pago enviado a revisión. Administración lo aprobará o rechazará.', 'success', 'Pago en revisión');
-      render();
-    }
-
-    if (type === 'reject-payment') {
-      setButtonBusy(submit, true, 'Rechazando…');
-      const result = await Store.reviewPayment(form.elements.rideId.value, 'reject', form.elements.comment.value);
-      if (!result.ok) {
-        showToast(result.error, 'error');
-        return;
-      }
-      closeModal();
-      showToast('Pago rechazado. El cliente recibió el motivo.', 'info');
+      showToast('Pago registrado directamente al conductor. Ya puedes ver el comprobante en tu historial.', 'success', 'Pago registrado');
       render();
     }
 
@@ -2990,36 +3010,6 @@ async function handleClick(event) {
       openPaymentModal(target.dataset.id);
       return;
     }
-    if (action === 'approve-payment') {
-      if (!['admin', 'support'].includes(user?.role)) {
-        showToast('Solo administración o atención al cliente puede aprobar pagos.', 'error');
-        return;
-      }
-      const ride = Store.getRide(target.dataset.id);
-      const confirmed = await confirmDialog({
-        title: 'Aprobar pago',
-        message: `Se marcará como pagado el servicio ${ride?.code || ''} por ${money(ride?.fare?.total, ride?.fare?.currency)}. ¿Continuar?`,
-        confirmLabel: 'Aprobar pago'
-      });
-      if (!confirmed) return;
-      const result = await Store.reviewPayment(target.dataset.id, 'approve', '');
-      if (!result.ok) {
-        showToast(result.error, 'error');
-        return;
-      }
-      closeModal(true);
-      showToast('Pago aprobado. El cliente fue notificado.', 'success');
-      render();
-      return;
-    }
-    if (action === 'reject-payment') {
-      if (!['admin', 'support'].includes(user?.role)) {
-        showToast('Solo administración o atención al cliente puede rechazar pagos.', 'error');
-        return;
-      }
-      openRejectPaymentModal(target.dataset.id);
-      return;
-    }
     if (action === 'ride-detail') {
       const viewer = target.dataset.viewer || (user?.role === 'driver' ? 'driver' : user?.role === 'client' ? 'client' : 'admin');
       openRideModal(target.dataset.id, viewer);
@@ -3089,6 +3079,42 @@ async function handleClick(event) {
     }
     if (action === 'new-internal-user') {
       openInternalUserModal();
+      return;
+    }
+    if (action === 'add-driver-method') {
+      openDriverPaymentMethodModal();
+      return;
+    }
+    if (action === 'edit-driver-method') {
+      const method = Store.getDriverPaymentMethods(user?.id).find((item) => item.id === target.dataset.id);
+      if (method) openDriverPaymentMethodModal(method);
+      return;
+    }
+    if (action === 'toggle-driver-method') {
+      const result = await Store.toggleDriverPaymentMethod(target.dataset.id);
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return;
+      }
+      showToast(result.method?.enabled ? 'Método de pago visible para clientes.' : 'Método de pago oculto.', 'success');
+      render();
+      return;
+    }
+    if (action === 'delete-driver-method') {
+      const confirmed = await confirmDialog({
+        title: 'Eliminar método de pago',
+        message: 'Los pagos ya registrados conservan su comprobante. El método dejará de mostrarse a los clientes.',
+        confirmLabel: 'Eliminar',
+        danger: true
+      });
+      if (!confirmed) return;
+      const result = await Store.deleteDriverPaymentMethod(target.dataset.id);
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return;
+      }
+      showToast('Método de pago eliminado.', 'info');
+      render();
       return;
     }
     if (action === 'add-method') {
@@ -3428,6 +3454,18 @@ async function refreshNotifications({ announce = false, rerender = true } = {}) 
   if (wasReady && announce) {
     const fresh = notifications.items.filter((item) => !item.read && !previousIds.has(item.id));
     if (fresh.length) {
+      const requestAlert = fresh.find((item) => item.kind === 'request' && item.id !== lastAlertedNotificationId);
+      if (requestAlert && session.role === 'driver') {
+        lastAlertedNotificationId = requestAlert.id;
+        playAlertSound(true);
+        showServiceAlert(requestAlert);
+      } else {
+        const latest = fresh[0] || notifications.items.find((item) => !item.read);
+        if (latest) {
+          playAlertSound(false);
+          showToast(latest.body, latest.kind === 'alert' ? 'warning' : 'info', latest.title);
+        }
+      }
       const bridge = window.AndroidBridge;
       if (bridge?.notifyAlert) {
         for (const item of fresh) {
@@ -3437,25 +3475,13 @@ async function refreshNotifications({ announce = false, rerender = true } = {}) 
             // Continúa con las demás notificaciones.
           }
         }
-        const requestAlert = fresh.find((item) => item.kind === 'request');
-        if (requestAlert) lastAlertedNotificationId = requestAlert.id;
-      } else {
-        const requestAlert = fresh.find((item) => item.kind === 'request' && item.id !== lastAlertedNotificationId);
-        if (requestAlert && session.role === 'driver') {
-          lastAlertedNotificationId = requestAlert.id;
-          playAlertSound(true);
-          showServiceAlert(requestAlert);
-        } else {
-          const latest = fresh[0] || notifications.items.find((item) => !item.read);
-          if (latest) {
-            playAlertSound(false);
-            showToast(latest.body, latest.kind === 'alert' ? 'warning' : 'info', latest.title);
-          }
-        }
       }
     } else if (notifications.unread > previousUnread) {
       const latest = notifications.items.find((item) => !item.read);
-      if (latest) showToast(latest.body, latest.kind === 'alert' ? 'warning' : 'info', latest.title);
+      if (latest) {
+        playAlertSound(latest.kind === 'request' && session.role === 'driver');
+        showToast(latest.body, latest.kind === 'alert' ? 'warning' : 'info', latest.title);
+      }
     }
   }
   notificationsReady = true;

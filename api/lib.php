@@ -552,7 +552,7 @@ function pr_driver_rating(array $db, ?string $driverId): float
     return (float) ($driver['driver']['baseRating'] ?? 5);
 }
 
-function pr_public_user(?array $user, ?array $viewer = null): ?array
+function pr_public_user(?array $user, ?array $viewer = null, bool $allowDriverPaymentMethods = false): ?array
 {
     if (!$user) {
         return null;
@@ -568,10 +568,32 @@ function pr_public_user(?array $user, ?array $viewer = null): ?array
         }
         return $copy;
     }
+    if (!empty($copy['driver']) && is_array($copy['driver']) && !$isSelf && !$isStaff && !$allowDriverPaymentMethods) {
+        unset($copy['driver']['paymentMethods']);
+    }
     if (!$isSelf && !$isStaff) {
         unset($copy['email']);
     }
     return $copy;
+}
+
+function pr_driver_payment_methods(?array $user): array
+{
+    $methods = $user['driver']['paymentMethods'] ?? [];
+    if (!is_array($methods)) {
+        return [];
+    }
+    return array_values(array_filter($methods, static fn ($method) => is_array($method)));
+}
+
+function pr_find_driver_payment_method(?array $user, string $id): ?array
+{
+    foreach (pr_driver_payment_methods($user) as $method) {
+        if (($method['id'] ?? '') === $id) {
+            return $method;
+        }
+    }
+    return null;
 }
 
 function pr_global_stats(array $db): array
@@ -652,10 +674,16 @@ function pr_snapshot(?array $viewer = null): array
                 $ids[$ride['driverId']] = true;
             }
         }
+        $assignedDriverIds = [];
+        foreach ($rides as $ride) {
+            if (!empty($ride['driverId'])) {
+                $assignedDriverIds[$ride['driverId']] = true;
+            }
+        }
         $users = [];
         foreach ($db['users'] as $u) {
             if (isset($ids[$u['id'] ?? ''])) {
-                $users[] = pr_public_user($u, $viewer);
+                $users[] = pr_public_user($u, $viewer, isset($assignedDriverIds[$u['id'] ?? '']));
             }
         }
     } else {
@@ -894,15 +922,21 @@ function pr_notify_admins(string $title, string $body, string $kind = 'info'): v
     }
 }
 
-function pr_notify_payment_review(array $ride): void
+function pr_notify_payment_received(array $ride, array $method): void
 {
+    if (empty($ride['driverId'])) {
+        return;
+    }
     $db = pr_load_db();
     $client = pr_find_user($db, $ride['clientId'] ?? null);
-    $method = (string) ($ride['payment']['methodName'] ?? 'método registrado');
-    $reference = (string) ($ride['payment']['reference'] ?? '');
     $clientName = (string) ($client['name'] ?? 'Un cliente');
-    $title = 'Pago por revisar';
-    $body = $clientName . ' envió el pago del servicio ' . ($ride['code'] ?? '') . ' con ' . $method
-        . ($reference !== '' ? ' (ref. ' . $reference . ')' : '') . '. Aprueba o rechaza el pago en Administración.';
-    pr_notify_admins($title, $body, 'alert');
+    $methodName = (string) ($method['name'] ?? 'método registrado');
+    $reference = (string) ($ride['payment']['reference'] ?? '');
+    $currency = (string) ($ride['fare']['currency'] ?? 'MXN');
+    $total = (float) ($ride['fare']['total'] ?? 0);
+    $title = 'Pago recibido';
+    $body = $clientName . ' registró el pago del servicio ' . ($ride['code'] ?? '') . ' por ' . $currency . ' '
+        . number_format($total, 2) . ' con ' . $methodName
+        . ($reference !== '' ? ' (ref. ' . $reference . ')' : '') . '.';
+    pr_send_notification('system', (string) $ride['driverId'], $title, $body, 'success');
 }

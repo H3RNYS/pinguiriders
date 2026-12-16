@@ -4,7 +4,7 @@ Plataforma de movilidad y delivery con clientes, conductores, equipo interno y a
 
 - Web publicada: https://pinguiriders.totalh.net/
 - Espejo GitHub Pages: https://h3rnys.github.io/pinguiriders/ (redirige al hosting si la API no está accesible)
-- APK Android: https://pinguiriders.totalh.net/download/pinguiriders.apk?v=103
+- APK Android: https://pinguiriders.totalh.net/download/pinguiriders.apk?v=104
 - Release APK: https://github.com/H3RNYS/pinguiriders/releases/tag/v1.0.0
 
 ## Funcionalidades
@@ -128,4 +128,4 @@ El APK queda en `android/app/build/outputs/apk/debug/app-debug.apk`.
 - Los mapas, geocodificación y rutas dependen de OpenStreetMap/Nominatim/OSRM. Si fallan, la app usa respaldo local.
 - Los pagos son informativos: registran el estado y el método, no procesan cobros reales.
 - No subas `api/config.php`, contraseñas ni tokens al repositorio.
-- El APK se descarga desde la portada, el pie de página y la sección de la app en la web: `https://pinguiriders.totalh.net/download/pinguiriders.apk?v=103`.
+- El APK se descarga desde la portada, el pie de página y la sección de la app en la web: `https://pinguiriders.totalh.net/download/pinguiriders.apk?v=104`.

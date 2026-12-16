@@ -150,6 +150,7 @@ try {
                 'available' => false,
                 'baseRating' => 5,
                 'approvedAt' => null,
+                'paymentMethods' => [],
             ];
         }
         pr_save_user($pdo, $user);
@@ -540,101 +541,53 @@ try {
         if (($ride['clientId'] ?? '') !== $viewer['id'] && !$isStaff) {
             pr_fail('No puedes registrar el pago de este servicio.', 403);
         }
-        $method = null;
-        foreach ($db['paymentMethods'] as $candidate) {
-            if (($candidate['id'] ?? '') === ($body['methodId'] ?? '')) {
-                $method = $candidate;
-                break;
-            }
-        }
-        if (!$method) {
-            pr_fail('Método de pago no válido.');
-        }
-        if (empty($method['enabled'])) {
-            pr_fail('Ese método de pago está deshabilitado.');
-        }
         if (($ride['paymentStatus'] ?? '') === 'paid') {
-            pr_fail('Este servicio ya tiene el pago aprobado.');
+            pr_fail('Este servicio ya está pagado.');
+        }
+        if (($ride['status'] ?? '') === 'cancelled') {
+            pr_fail('No puedes pagar un servicio cancelado.');
+        }
+        if (empty($ride['driverId'])) {
+            pr_fail('Aún no hay un conductor asignado para recibir el pago.');
+        }
+        $driver = pr_find_user($db, (string) $ride['driverId']);
+        if (!$driver) {
+            pr_fail('No encontramos al conductor asignado.', 404);
+        }
+        $methodId = (string) ($body['methodId'] ?? '');
+        $method = pr_find_driver_payment_method($driver, $methodId);
+        if (!$method) {
+            pr_fail('Método de pago no válido para este conductor.');
+        }
+        if (array_key_exists('enabled', $method) && empty($method['enabled'])) {
+            pr_fail('Ese método de pago del conductor está deshabilitado.');
         }
         $reference = trim((string) ($body['reference'] ?? ''));
         if ($reference === '') {
             $reference = (string) ($ride['code'] ?? '');
         }
+        $now = gmdate('c');
         $payment = is_array($ride['payment'] ?? null) ? $ride['payment'] : [];
+        unset($payment['rejectionReason'], $payment['rejectedAt'], $payment['rejectedBy'], $payment['reviewComment']);
         $payment = array_merge($payment, [
             'methodId' => $method['id'],
             'methodName' => $method['name'],
+            'methodType' => $method['type'] ?? '',
+            'driverId' => $driver['id'],
+            'driverName' => $driver['name'] ?? '',
             'reference' => $reference,
-            'submittedAt' => gmdate('c'),
+            'status' => 'paid',
+            'submittedAt' => $now,
             'submittedBy' => $viewer['id'],
+            'paidAt' => $now,
+            'recordedBy' => $viewer['id'],
         ]);
-        unset($payment['rejectionReason'], $payment['rejectedAt'], $payment['rejectedBy'], $payment['reviewComment']);
-        if ($isStaff) {
-            $ride['paymentStatus'] = 'paid';
-            $payment['status'] = 'approved';
-            $payment['paidAt'] = gmdate('c');
-            $payment['approvedAt'] = gmdate('c');
-            $payment['approvedBy'] = $viewer['id'];
-            $payment['recordedBy'] = $viewer['id'];
-            $ride['payment'] = $payment;
-            pr_save_ride($pdo, $ride);
-            if (($ride['clientId'] ?? '') !== $viewer['id']) {
-                pr_send_notification('system', (string) $ride['clientId'], 'Pago aprobado', 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue aprobado. ¡Gracias!', 'success');
-            }
-            pr_ok(['db' => pr_snapshot($viewer)]);
-        }
-        $ride['paymentStatus'] = 'review';
-        $payment['status'] = 'review';
+        $ride['paymentStatus'] = 'paid';
         $ride['payment'] = $payment;
         pr_save_ride($pdo, $ride);
-        pr_notify_payment_review($ride);
-        pr_ok(['db' => pr_snapshot($viewer)]);
-    }
-
-    if ($action === 'reviewPayment') {
-        $viewer = pr_require_user(['admin', 'support']);
-        $body = pr_body();
-        $decision = (string) ($body['decision'] ?? '');
-        if (!in_array($decision, ['approve', 'reject'], true)) {
-            pr_fail('Decisión de pago no válida.');
-        }
-        $comment = trim((string) ($body['comment'] ?? ''));
-        if ($decision === 'reject' && $comment === '') {
-            pr_fail('Escribe el motivo del rechazo para avisar al cliente.');
-        }
-        $db = pr_load_db();
-        $ride = pr_find_ride($db, (string) ($body['rideId'] ?? ''));
-        if (!$ride) {
-            pr_fail('Servicio no encontrado.', 404);
-        }
-        if (($ride['paymentStatus'] ?? '') !== 'review') {
-            pr_fail('Este pago no está en revisión.');
-        }
-        $payment = is_array($ride['payment'] ?? null) ? $ride['payment'] : [];
-        if ($decision === 'approve') {
-            $ride['paymentStatus'] = 'paid';
-            $payment['status'] = 'approved';
-            $payment['paidAt'] = gmdate('c');
-            $payment['approvedAt'] = gmdate('c');
-            $payment['approvedBy'] = $viewer['id'];
-            $payment['reviewComment'] = $comment;
-            $title = 'Pago aprobado';
-            $message = 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue aprobado' . ($comment !== '' ? ': ' . $comment : '.') . ' ¡Gracias!';
-            $kind = 'success';
-        } else {
-            $ride['paymentStatus'] = 'rejected';
-            $payment['status'] = 'rejected';
-            $payment['rejectedAt'] = gmdate('c');
-            $payment['rejectedBy'] = $viewer['id'];
-            $payment['rejectionReason'] = $comment;
-            $title = 'Pago rechazado';
-            $message = 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue rechazado: ' . $comment . '. Puedes enviar un nuevo comprobante desde la app.';
-            $kind = 'warning';
-        }
-        $ride['payment'] = $payment;
-        pr_save_ride($pdo, $ride);
-        if (!empty($ride['clientId'])) {
-            pr_send_notification('system', (string) $ride['clientId'], $title, $message, $kind);
+        pr_notify_payment_received($ride, $method);
+        if (($ride['clientId'] ?? '') !== $viewer['id']) {
+            pr_send_notification('system', (string) $ride['clientId'], 'Pago registrado', 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue registrado para el conductor.', 'success');
         }
         pr_ok(['db' => pr_snapshot($viewer)]);
     }
@@ -643,7 +596,7 @@ try {
         $viewer = pr_require_user(['admin', 'support']);
         $body = pr_body();
         $status = (string) ($body['status'] ?? '');
-        if (!in_array($status, ['pending', 'review', 'paid', 'rejected', 'refunded'], true)) {
+        if (!in_array($status, ['pending', 'paid', 'refunded'], true)) {
             pr_fail('Estatus de pago no válido.');
         }
         $db = pr_load_db();
@@ -654,17 +607,17 @@ try {
         $ride['paymentStatus'] = $status;
         if ($status === 'paid') {
             $payment = is_array($ride['payment'] ?? null) ? $ride['payment'] : [];
-            $payment['status'] = 'approved';
+            $payment['status'] = 'paid';
+            $payment['paidAt'] = $payment['paidAt'] ?? gmdate('c');
             $payment['approvedAt'] = gmdate('c');
             $payment['approvedBy'] = $viewer['id'];
             $ride['payment'] = $payment;
         }
-        if ($status === 'rejected') {
+        if ($status === 'refunded') {
             $payment = is_array($ride['payment'] ?? null) ? $ride['payment'] : [];
-            $payment['status'] = 'rejected';
-            $payment['rejectedAt'] = gmdate('c');
-            $payment['rejectedBy'] = $viewer['id'];
-            $payment['rejectionReason'] = trim((string) ($body['comment'] ?? '')) ?: 'Pago no verificado por administración.';
+            $payment['status'] = 'refunded';
+            $payment['refundedAt'] = gmdate('c');
+            $payment['refundedBy'] = $viewer['id'];
             $ride['payment'] = $payment;
         }
         if ($status === 'paid' && empty($ride['payment'])) {
@@ -672,7 +625,7 @@ try {
                 'methodId' => null,
                 'methodName' => 'Registrado por administración',
                 'reference' => $ride['code'],
-                'status' => 'approved',
+                'status' => 'paid',
                 'paidAt' => gmdate('c'),
                 'approvedAt' => gmdate('c'),
                 'approvedBy' => $viewer['id'],
@@ -680,12 +633,12 @@ try {
             ];
         }
         pr_save_ride($pdo, $ride);
-        if (!empty($ride['clientId']) && in_array($status, ['paid', 'rejected'], true)) {
-            $title = $status === 'paid' ? 'Pago aprobado' : 'Pago rechazado';
+        if (!empty($ride['clientId']) && in_array($status, ['paid', 'refunded'], true)) {
+            $title = $status === 'paid' ? 'Pago registrado' : 'Pago reembolsado';
             $message = $status === 'paid'
-                ? 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue aprobado.'
-                : 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue rechazado: ' . ($ride['payment']['rejectionReason'] ?? '') . '.';
-            pr_send_notification('system', (string) $ride['clientId'], $title, $message, $status === 'paid' ? 'success' : 'warning');
+                ? 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue registrado.'
+                : 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue reembolsado.';
+            pr_send_notification('system', (string) $ride['clientId'], $title, $message, 'success');
         }
         pr_ok(['db' => pr_snapshot($viewer)]);
     }
@@ -911,6 +864,126 @@ try {
         $db['settings']['updatedAt'] = gmdate('c');
         pr_save_settings($pdo, $db['settings']);
         pr_ok(['company' => $db['settings']['company'], 'db' => pr_snapshot($viewer)]);
+    }
+
+    if ($action === 'saveDriverPaymentMethod') {
+        $viewer = pr_require_user(['driver']);
+        $body = pr_body();
+        $db = pr_load_db();
+        $user = pr_find_user($db, (string) $viewer['id']);
+        if (!$user) {
+            pr_fail('Conductor no encontrado.', 404);
+        }
+        if (($user['status'] ?? '') !== 'active') {
+            pr_fail('Tu cuenta aún no está aprobada para recibir pagos.');
+        }
+        if (trim((string) ($body['name'] ?? '')) === '') {
+            pr_fail('Escribe el nombre del método de pago.');
+        }
+        if (!in_array((string) ($body['type'] ?? ''), ['cash', 'transfer', 'wallet', 'card'], true)) {
+            pr_fail('Tipo de método de pago no válido.');
+        }
+        $methods = pr_driver_payment_methods($user);
+        if (count($methods) >= 12 && empty($body['id'])) {
+            pr_fail('Ya tienes el máximo de 12 métodos de pago.');
+        }
+        $payload = [
+            'name' => mb_substr(trim((string) $body['name']), 0, 80),
+            'type' => (string) $body['type'],
+            'bank' => mb_substr(trim((string) ($body['bank'] ?? '')), 0, 80),
+            'accountHolder' => mb_substr(trim((string) ($body['accountHolder'] ?? '')), 0, 120),
+            'accountNumber' => mb_substr(trim((string) ($body['accountNumber'] ?? '')), 0, 80),
+            'reference' => mb_substr(trim((string) ($body['reference'] ?? '')), 0, 120),
+            'link' => mb_substr(trim((string) ($body['link'] ?? '')), 0, 300),
+            'instructions' => mb_substr(trim((string) ($body['instructions'] ?? '')), 0, 500),
+            'enabled' => array_key_exists('enabled', $body) ? (bool) $body['enabled'] : true,
+        ];
+        $existing = null;
+        $existingIndex = null;
+        if (!empty($body['id'])) {
+            foreach ($methods as $index => $candidate) {
+                if (($candidate['id'] ?? '') === $body['id']) {
+                    $existing = $candidate;
+                    $existingIndex = $index;
+                    break;
+                }
+            }
+            if (!$existing) {
+                pr_fail('Método de pago no encontrado.', 404);
+            }
+        }
+        $now = gmdate('c');
+        if ($existing) {
+            $method = array_merge($existing, $payload, ['updatedAt' => $now]);
+            $methods[$existingIndex] = $method;
+        } else {
+            $method = array_merge(['id' => pr_uid('dpm'), 'createdAt' => $now], $payload, ['updatedAt' => $now]);
+            $methods[] = $method;
+        }
+        $user['driver']['paymentMethods'] = array_values($methods);
+        pr_save_user($pdo, $user);
+        pr_ok(['method' => $method, 'db' => pr_snapshot($user)]);
+    }
+
+    if ($action === 'toggleDriverPaymentMethod') {
+        $viewer = pr_require_user(['driver']);
+        $body = pr_body();
+        $db = pr_load_db();
+        $user = pr_find_user($db, (string) $viewer['id']);
+        if (!$user) {
+            pr_fail('Conductor no encontrado.', 404);
+        }
+        if (($user['status'] ?? '') !== 'active') {
+            pr_fail('Tu cuenta aún no está aprobada para recibir pagos.');
+        }
+        $id = (string) ($body['id'] ?? '');
+        $methods = pr_driver_payment_methods($user);
+        $method = null;
+        foreach ($methods as $index => $candidate) {
+            if (($candidate['id'] ?? '') === $id) {
+                $candidate['enabled'] = empty($candidate['enabled']);
+                $candidate['updatedAt'] = gmdate('c');
+                $methods[$index] = $candidate;
+                $method = $candidate;
+                break;
+            }
+        }
+        if (!$method) {
+            pr_fail('Método de pago no encontrado.', 404);
+        }
+        $user['driver']['paymentMethods'] = array_values($methods);
+        pr_save_user($pdo, $user);
+        pr_ok(['method' => $method, 'db' => pr_snapshot($user)]);
+    }
+
+    if ($action === 'deleteDriverPaymentMethod') {
+        $viewer = pr_require_user(['driver']);
+        $body = pr_body();
+        $db = pr_load_db();
+        $user = pr_find_user($db, (string) $viewer['id']);
+        if (!$user) {
+            pr_fail('Conductor no encontrado.', 404);
+        }
+        if (($user['status'] ?? '') !== 'active') {
+            pr_fail('Tu cuenta aún no está aprobada para recibir pagos.');
+        }
+        $id = (string) ($body['id'] ?? '');
+        $methods = pr_driver_payment_methods($user);
+        $found = false;
+        $filtered = [];
+        foreach ($methods as $candidate) {
+            if (($candidate['id'] ?? '') === $id) {
+                $found = true;
+                continue;
+            }
+            $filtered[] = $candidate;
+        }
+        if (!$found) {
+            pr_fail('Método de pago no encontrado.', 404);
+        }
+        $user['driver']['paymentMethods'] = $filtered;
+        pr_save_user($pdo, $user);
+        pr_ok(['db' => pr_snapshot($user)]);
     }
 
     if ($action === 'upsertPaymentMethod') {

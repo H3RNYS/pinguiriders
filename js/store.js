@@ -357,7 +357,8 @@ function cleanRideForClient(db, ride) {
           phone: driver.phone,
           rating: driverRatingValue(db, driver.id),
           vehicle: driver.driver?.vehicle || null,
-          location: driver.location || null
+          location: driver.location || null,
+          paymentMethods: (Array.isArray(driver.driver?.paymentMethods) ? driver.driver.paymentMethods : []).filter((method) => method && method.enabled !== false)
         }
       : null,
     client: client
@@ -415,6 +416,7 @@ export const Store = {
         const data = await apiFetch('session', undefined, token);
         sessionUserId = data.user?.id || data.db?.me?.id || null;
         state = data.db;
+        setToken(token);
         return state;
       } catch (error) {
         if (error.status !== 401) throw error;
@@ -584,10 +586,6 @@ export const Store = {
     return mutate('markRidePaid', { rideId, methodId, reference, actorId });
   },
 
-  async reviewPayment(rideId, decision, comment = '') {
-    return mutate('reviewPayment', { rideId, decision, comment });
-  },
-
   async setPaymentStatus(rideId, status, actorId, comment = '') {
     return mutate('setPaymentStatus', { rideId, status, actorId, comment });
   },
@@ -634,6 +632,18 @@ export const Store = {
 
   async deletePaymentMethod(id) {
     return mutate('deletePaymentMethod', { id });
+  },
+
+  async saveDriverPaymentMethod(data) {
+    return mutate('saveDriverPaymentMethod', data);
+  },
+
+  async toggleDriverPaymentMethod(id) {
+    return mutate('toggleDriverPaymentMethod', { id });
+  },
+
+  async deleteDriverPaymentMethod(id) {
+    return mutate('deleteDriverPaymentMethod', { id });
   },
 
   async deleteReview(rideId) {
@@ -762,6 +772,13 @@ export const Store = {
   getPaymentMethod(id) {
     const db = read();
     return db.paymentMethods.find((method) => method.id === id) || null;
+  },
+
+  getDriverPaymentMethods(driverId, onlyEnabled = false) {
+    const db = read();
+    const driver = db.users.find((user) => user.id === driverId && user.role === 'driver');
+    const methods = Array.isArray(driver?.driver?.paymentMethods) ? driver.driver.paymentMethods.slice() : [];
+    return onlyEnabled ? methods.filter((method) => method && method.enabled !== false) : methods;
   },
 
   getSettings() {
