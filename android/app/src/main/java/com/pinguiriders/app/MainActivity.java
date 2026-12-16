@@ -3,6 +3,7 @@ package com.pinguiriders.app;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -10,6 +11,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
@@ -19,6 +21,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.ProgressBar;
+import android.widget.Toast;
 
 public class MainActivity extends Activity {
     static final String BASE_URL = "https://pinguiriders.totalh.net/";
@@ -30,6 +33,7 @@ public class MainActivity extends Activity {
     private ProgressBar progress;
     private String pendingGeoOrigin;
     private GeolocationPermissions.Callback pendingGeoCallback;
+    private boolean notificationSettingsPrompted = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -38,7 +42,7 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
 
         NotificationService.ensureChannels(this);
-        requestNotificationPermission();
+        requestNotificationPermission(false);
         if (!sessionToken().isEmpty()) requestLocationPermission();
 
         webView = findViewById(R.id.webview);
@@ -53,7 +57,7 @@ public class MainActivity extends Activity {
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " PinguiRidersAndroid/1.0");
+        settings.setUserAgentString(settings.getUserAgentString() + " PinguiRidersAndroid/1.1");
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         }
@@ -116,6 +120,21 @@ public class MainActivity extends Activity {
         handleIntent(intent);
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        EmergencyAlert.stop(this);
+        try {
+            int lastRequestNotification = prefs().getInt("last_request_notification_id", -1);
+            if (lastRequestNotification != -1) {
+                NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (manager != null) manager.cancel(lastRequestNotification);
+                prefs().edit().remove("last_request_notification_id").apply();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     private void handleIntent(Intent intent) {
         boolean openNotifications = intent != null && intent.getBooleanExtra("open_notifications", false);
         boolean openDriverAlert = intent != null && intent.getBooleanExtra("open_driver_alert", false);
@@ -141,9 +160,50 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
+    private void requestNotificationPermission(boolean fromUserAction) {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        if (fromUserAction && prefs().getBoolean("notification_denied", false)) {
+            if (!notificationSettingsPrompted) {
+                notificationSettingsPrompted = true;
+                openNotificationSettings();
+            }
+            return;
+        }
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
+    }
+
+    private void openNotificationSettings() {
+        try {
+            Intent settings = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            settings.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(settings);
+        } catch (Exception error) {
+            try {
+                Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+                details.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(details);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void maybeEnableFullScreenIntent() {
+        if (Build.VERSION.SDK_INT < 34) return;
+        try {
+            NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (manager != null && !manager.canUseFullScreenIntent()) {
+                long lastPrompt = prefs().getLong("last_fullscreen_prompt", 0L);
+                if (System.currentTimeMillis() - lastPrompt > 24L * 60L * 60L * 1000L) {
+                    prefs().edit().putLong("last_fullscreen_prompt", System.currentTimeMillis()).apply();
+                    Toast.makeText(this, "Activa pantalla completa para las alertas de emergencia", Toast.LENGTH_LONG).show();
+                    Intent settings = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()));
+                    settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(settings);
+                }
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -164,6 +224,11 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == NOTIFICATION_PERMISSION) {
+            boolean granted = Build.VERSION.SDK_INT < 33
+                    || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+            prefs().edit().putBoolean("notification_denied", !granted).apply();
+        }
         if (requestCode == LOCATION_PERMISSION) {
             boolean granted = hasLocationPermission();
             if (pendingGeoCallback != null) {
@@ -222,6 +287,20 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getSession() {
             return sessionToken();
+        }
+
+        @JavascriptInterface
+        public void prepareAlerts(String role) {
+            runOnUiThread(() -> {
+                requestNotificationPermission(true);
+                if ("driver".equals(role)) maybeEnableFullScreenIntent();
+                if (!sessionToken().isEmpty()) startNotificationService();
+            });
+        }
+
+        @JavascriptInterface
+        public void notifyAlert(String id, String kind, String title, String body) {
+            runOnUiThread(() -> NotificationService.deliverAlert(MainActivity.this, sessionToken(), id, kind, title, body));
         }
     }
 }

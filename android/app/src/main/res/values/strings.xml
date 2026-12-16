@@ -4,6 +4,10 @@
     <string name="notification_channel_description">Viajes, pagos y mensajes de la plataforma</string>
     <string name="request_channel_name">Solicitudes de servicio</string>
     <string name="request_channel_description">Avisos urgentes con sonido cuando se asigna un servicio</string>
+    <string name="request_alert_heading">PINGUIRIDERS · EMERGENCIA</string>
+    <string name="request_alert_title">¡Nuevo servicio asignado!</string>
+    <string name="request_alert_body">Tienes una nueva solicitud de servicio. Presiona el botón para revisarla.</string>
+    <string name="request_alert_action">Ver servicio</string>
     <string name="service_channel_name">Servicio de avisos</string>
     <string name="service_channel_description">Mantiene las notificaciones activas mientras tu sesión está abierta</string>
 </resources>

@@ -129,7 +129,7 @@ export function openModal(options) {
           <h3>${esc(options.title || '')}</h3>
           ${options.subtitle ? `<p>${esc(options.subtitle)}</p>` : ''}
         </div>
-        <button type="button" class="btn btn-icon" data-close-modal aria-label="Cerrar">${icon('x')}</button>
+        ${options.dismissible === false ? '' : `<button type="button" class="btn btn-icon" data-close-modal aria-label="Cerrar">${icon('x')}</button>`}
       </div>
       <div class="modal-body">${options.body || ''}</div>
       ${options.footer ? `<div class="modal-foot">${options.footer}</div>` : ''}
@@ -137,7 +137,7 @@ export function openModal(options) {
   document.body.appendChild(overlay);
   document.body.style.overflow = 'hidden';
   overlay.addEventListener('click', (event) => {
-    if (event.target === overlay) closeModal();
+    if (event.target === overlay && options.dismissible !== false) closeModal();
   });
   overlay.querySelectorAll('[data-close-modal]').forEach((button) => {
     button.addEventListener('click', () => closeModal());

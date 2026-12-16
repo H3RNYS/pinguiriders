@@ -2464,6 +2464,7 @@ async function handleSubmit(event) {
       notificationsReady = false;
       lastAlertedNotificationId = null;
       await refreshNotifications();
+      window.AndroidBridge?.prepareAlerts?.(result.user.role);
       if (['client', 'driver'].includes(result.user.role)) requestLocationPermissionPrompt();
       showToast(`Bienvenido, ${result.user.name}.`, 'success');
       location.hash = `#${roleHome(result.user)}`;
@@ -2508,6 +2509,7 @@ async function handleSubmit(event) {
       notifications = { items: [], unread: 0 };
       notificationsReady = false;
       await refreshNotifications();
+      window.AndroidBridge?.prepareAlerts?.(isDriver ? 'driver' : 'client');
       requestLocationPermissionPrompt();
       location.hash = isDriver ? '#/conductor' : '#/cliente';
     }
@@ -3251,6 +3253,9 @@ function setupEvents() {
     }
   });
   window.addEventListener('scroll', updateHeaderScroll, { passive: true });
+  ['pointerdown', 'touchstart', 'keydown'].forEach((eventName) => {
+    window.addEventListener(eventName, warmAlertAudio, { passive: true });
+  });
   window.addEventListener('hashchange', render);
   window.addEventListener('storage', (event) => {
     if (event.key && !event.key.startsWith('pinguiriders:')) return;
@@ -3270,29 +3275,115 @@ function updateNotificationBadge() {
 }
 
 let alertAudioContext = null;
+let alertToneAudio = null;
+let alertToneUri = null;
 
-function playAlertSound() {
+function ensureAlertAudioContext() {
   try {
     const AudioCtor = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtor) return;
-    alertAudioContext = alertAudioContext || new AudioCtor();
-    if (alertAudioContext.state === 'suspended') alertAudioContext.resume();
-    const now = alertAudioContext.currentTime;
-    [0, 0.28, 0.56].forEach((offset, index) => {
-      const oscillator = alertAudioContext.createOscillator();
-      const gain = alertAudioContext.createGain();
-      oscillator.type = 'sine';
-      oscillator.frequency.setValueAtTime(index === 2 ? 1040 : 880, now + offset);
-      gain.gain.setValueAtTime(0.0001, now + offset);
-      gain.gain.exponentialRampToValueAtTime(0.35, now + offset + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.22);
-      oscillator.connect(gain);
-      gain.connect(alertAudioContext.destination);
-      oscillator.start(now + offset);
-      oscillator.stop(now + offset + 0.24);
-    });
+    if (!AudioCtor) return null;
+    if (!alertAudioContext) alertAudioContext = new AudioCtor();
+    if (alertAudioContext.state === 'suspended') alertAudioContext.resume().catch(() => {});
+    return alertAudioContext;
   } catch {
-    // El sistema puede bloquear sonidos sin interacción previa.
+    return null;
+  }
+}
+
+function warmAlertAudio() {
+  ensureAlertAudioContext();
+}
+
+function buildAlertToneUri() {
+  if (alertToneUri) return alertToneUri;
+  const sampleRate = 8000;
+  const beeps = [[0, 0.18, 880], [0.28, 0.18, 880], [0.56, 0.26, 1100]];
+  const total = sampleRate;
+  const samples = new Uint8Array(total);
+  for (const [start, length, frequency] of beeps) {
+    const from = Math.floor(start * sampleRate);
+    const to = Math.min(total, Math.floor((start + length) * sampleRate));
+    for (let index = from; index < to; index += 1) {
+      const time = (index - from) / sampleRate;
+      const envelope = Math.min(1, (index - from) / 120) * Math.min(1, (to - index) / 120);
+      samples[index] = 128 + Math.round(100 * envelope * Math.sin(2 * Math.PI * frequency * time));
+    }
+  }
+  const buffer = new ArrayBuffer(44 + total);
+  const view = new DataView(buffer);
+  const writeText = (offset, text) => {
+    for (let index = 0; index < text.length; index += 1) view.setUint8(offset + index, text.charCodeAt(index));
+  };
+  writeText(0, 'RIFF');
+  view.setUint32(4, 36 + total, true);
+  writeText(8, 'WAVE');
+  writeText(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  writeText(36, 'data');
+  view.setUint32(40, total, true);
+  new Uint8Array(buffer, 44).set(samples);
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunk));
+  }
+  alertToneUri = `data:audio/wav;base64,${btoa(binary)}`;
+  return alertToneUri;
+}
+
+function stopAlertSound() {
+  if (!alertToneAudio) return;
+  try {
+    alertToneAudio.pause();
+    alertToneAudio.currentTime = 0;
+    alertToneAudio.loop = false;
+  } catch {
+    // Sin audio activo.
+  }
+}
+
+function playAlertSound(isRequest = false) {
+  if (navigator.vibrate) navigator.vibrate(isRequest ? [550, 250, 550, 250, 900] : [250, 150, 250]);
+  try {
+    const context = ensureAlertAudioContext();
+    if (context && context.state === 'running') {
+      const now = context.currentTime;
+      const pattern = isRequest
+        ? [[0, 880], [0.28, 880], [0.56, 1100], [1.0, 880], [1.28, 880], [1.56, 1100]]
+        : [[0, 880], [0.28, 880], [0.56, 1100]];
+      for (const [offset, frequency] of pattern) {
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        oscillator.type = 'sine';
+        oscillator.frequency.setValueAtTime(frequency, now + offset);
+        gain.gain.setValueAtTime(0.0001, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.55, now + offset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.22);
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+        oscillator.start(now + offset);
+        oscillator.stop(now + offset + 0.24);
+      }
+      return;
+    }
+  } catch {
+    // Usa el audio HTML como alternativa.
+  }
+  try {
+    if (!alertToneAudio) alertToneAudio = new Audio();
+    alertToneAudio.src = buildAlertToneUri();
+    alertToneAudio.loop = Boolean(isRequest);
+    alertToneAudio.volume = 1;
+    alertToneAudio.play().catch(() => {});
+  } catch {
+    // El navegador puede bloquear audio sin interacción previa.
   }
 }
 
@@ -3305,11 +3396,14 @@ function showServiceAlert(item) {
   const overlay = openModal({
     title: item.title || 'Nueva solicitud de servicio',
     subtitle: 'PinguiRiders · aviso para conductores',
+    dismissible: false,
+    onClose: stopAlertSound,
     body: `<div class="notice warn">${icon('alert')}<div><strong>${esc(item.title || 'Nueva solicitud de servicio')}</strong><br>${esc(item.body || '')}</div></div>
-      <p class="hint" style="margin-top:12px">Revisa tu panel para iniciar o liberar el servicio asignado.</p>`,
-    footer: '<button type="button" class="btn btn-secondary" data-close-modal>Ahora no</button><button type="button" class="btn btn-primary" data-alert-open-service>Ver mi panel</button>'
+      <p class="hint" style="margin-top:12px">Presiona el botón para revisar el servicio asignado.</p>`,
+    footer: '<button type="button" class="btn btn-primary" data-alert-open-service>Ver servicio</button>'
   });
   overlay.querySelector('[data-alert-open-service]')?.addEventListener('click', () => {
+    stopAlertSound();
     closeModal(true);
     if (currentPath === '/conductor') render();
     else location.hash = '#/conductor';
@@ -3333,14 +3427,34 @@ async function refreshNotifications({ announce = false, rerender = true } = {}) 
   updateNotificationBadge();
   if (wasReady && announce) {
     const fresh = notifications.items.filter((item) => !item.read && !previousIds.has(item.id));
-    const requestAlert = fresh.find((item) => item.kind === 'request' && item.id !== lastAlertedNotificationId);
-    if (requestAlert && session.role === 'driver') {
-      lastAlertedNotificationId = requestAlert.id;
-      playAlertSound();
-      if (navigator.vibrate) navigator.vibrate([220, 120, 220]);
-      showServiceAlert(requestAlert);
+    if (fresh.length) {
+      const bridge = window.AndroidBridge;
+      if (bridge?.notifyAlert) {
+        for (const item of fresh) {
+          try {
+            bridge.notifyAlert(String(item.id || ''), String(item.kind || 'info'), String(item.title || ''), String(item.body || ''));
+          } catch {
+            // Continúa con las demás notificaciones.
+          }
+        }
+        const requestAlert = fresh.find((item) => item.kind === 'request');
+        if (requestAlert) lastAlertedNotificationId = requestAlert.id;
+      } else {
+        const requestAlert = fresh.find((item) => item.kind === 'request' && item.id !== lastAlertedNotificationId);
+        if (requestAlert && session.role === 'driver') {
+          lastAlertedNotificationId = requestAlert.id;
+          playAlertSound(true);
+          showServiceAlert(requestAlert);
+        } else {
+          const latest = fresh[0] || notifications.items.find((item) => !item.read);
+          if (latest) {
+            playAlertSound(false);
+            showToast(latest.body, latest.kind === 'alert' ? 'warning' : 'info', latest.title);
+          }
+        }
+      }
     } else if (notifications.unread > previousUnread) {
-      const latest = fresh[0] || notifications.items.find((item) => !item.read);
+      const latest = notifications.items.find((item) => !item.read);
       if (latest) showToast(latest.body, latest.kind === 'alert' ? 'warning' : 'info', latest.title);
     }
   }
@@ -3380,20 +3494,15 @@ async function boot() {
   render();
   await refreshNotifications();
   const bootUser = Store.getSessionUser();
+  if (bootUser) window.AndroidBridge?.prepareAlerts?.(bootUser.role);
   if (bootUser && ['client', 'driver'].includes(bootUser.role)) requestLocationPermissionPrompt();
   if (bootUser?.role === 'driver' && new URLSearchParams(location.search).get('native_alert') === '1') {
     const alertId = new URLSearchParams(location.search).get('notification_id');
-    const alertItem = notifications.items.find((item) => (!alertId || item.id === alertId) && item.kind === 'request')
-      || notifications.items.find((item) => !item.read && item.kind === 'request');
-    if (alertItem) {
-      lastAlertedNotificationId = alertItem.id;
-      playAlertSound();
-      showServiceAlert(alertItem);
-    }
+    if (alertId) lastAlertedNotificationId = alertId;
     history.replaceState(null, '', location.pathname + (location.hash || '#/conductor'));
   }
   if (notificationsTimer) clearInterval(notificationsTimer);
-  notificationsTimer = setInterval(pollUpdates, 20000);
+  notificationsTimer = setInterval(pollUpdates, 10000);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) pollUpdates();
   });
