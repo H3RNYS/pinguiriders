@@ -7,6 +7,8 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
@@ -37,9 +39,10 @@ public class NotificationService extends Service {
     private static final String API = "https://pinguiriders.totalh.net/api/index.php?action=notifications";
     private static final String PREFS = "pinguiriders";
     private static final String CHANNEL_ALERTS = "pinguiriders_alerts";
+    private static final String CHANNEL_REQUESTS = "pinguiriders_requests_v2";
     private static final String CHANNEL_SERVICE = "pinguiriders_service";
     private static final int SERVICE_NOTIFICATION_ID = 7001;
-    private static final long POLL_SECONDS = 60;
+    private static final long POLL_SECONDS = 15;
 
     private ScheduledExecutorService executor;
     private String activeToken = "";
@@ -55,6 +58,22 @@ public class NotificationService extends Service {
         alerts.setDescription(context.getString(R.string.notification_channel_description));
         alerts.enableVibration(true);
         manager.createNotificationChannel(alerts);
+
+        NotificationChannel requests = new NotificationChannel(
+                CHANNEL_REQUESTS,
+                context.getString(R.string.request_channel_name),
+                NotificationManager.IMPORTANCE_HIGH);
+        requests.setDescription(context.getString(R.string.request_channel_description));
+        requests.enableVibration(true);
+        requests.setVibrationPattern(new long[]{0, 400, 200, 400, 200, 600});
+        requests.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        requests.setSound(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build());
+        manager.createNotificationChannel(requests);
 
         NotificationChannel service = new NotificationChannel(
                 CHANNEL_SERVICE,
@@ -180,9 +199,17 @@ public class NotificationService extends Service {
         String title = item.optString("title", "PinguiRiders");
         String body = item.optString("body", "");
         String id = item.optString("id", String.valueOf(System.currentTimeMillis()));
+        boolean isRequest = "request".equals(item.optString("kind", ""));
         try {
+            int notificationId = 10000 + (Math.abs(id.hashCode()) % 1000000);
             Intent open = new Intent(this, MainActivity.class);
-            open.putExtra("open_notifications", true);
+            if (isRequest) {
+                open.putExtra("open_driver_alert", true);
+                open.putExtra("alert_notification_id", id);
+            } else {
+                open.putExtra("open_notifications", true);
+            }
+            open.putExtra("dismiss_notification_id", notificationId);
             open.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent pending = PendingIntent.getActivity(
                     this,
@@ -191,17 +218,35 @@ public class NotificationService extends Service {
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
             Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                    ? new Notification.Builder(this, CHANNEL_ALERTS)
+                    ? new Notification.Builder(this, isRequest ? CHANNEL_REQUESTS : CHANNEL_ALERTS)
                     : new Notification.Builder(this);
-            Notification notification = builder
-                    .setSmallIcon(R.drawable.ic_stat_notify)
+            builder.setSmallIcon(R.drawable.ic_stat_notify)
                     .setContentTitle(title)
                     .setContentText(body)
                     .setStyle(new Notification.BigTextStyle().bigText(body))
                     .setAutoCancel(true)
                     .setContentIntent(pending)
                     .setWhen(System.currentTimeMillis())
-                    .build();
+                    .setPriority(Notification.PRIORITY_HIGH);
+            if (isRequest) {
+                builder.setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE)
+                        .setCategory(Notification.CATEGORY_ALARM)
+                        .setVisibility(Notification.VISIBILITY_PUBLIC)
+                        .setOngoing(true)
+                        .setAutoCancel(false);
+                Intent fullScreen = new Intent(this, MainActivity.class);
+                fullScreen.putExtra("open_driver_alert", true);
+                fullScreen.putExtra("alert_notification_id", id);
+                fullScreen.putExtra("dismiss_notification_id", notificationId);
+                fullScreen.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+                PendingIntent fullScreenPending = PendingIntent.getActivity(
+                        this,
+                        id.hashCode() + 17,
+                        fullScreen,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                builder.setFullScreenIntent(fullScreenPending, true);
+            }
+            Notification notification = builder.build();
 
             NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (manager == null) return;
@@ -209,7 +254,7 @@ public class NotificationService extends Service {
                     && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 return;
             }
-            manager.notify(Math.abs(id.hashCode()) % 100000, notification);
+            manager.notify(notificationId, notification);
         } catch (Exception error) {
             Log.w(TAG, "post failed: " + error.getMessage());
         }

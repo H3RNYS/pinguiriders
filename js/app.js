@@ -30,6 +30,7 @@ import {
   openModal,
   closeModal,
   confirmDialog,
+  isModalOpen,
   setButtonBusy
 } from './ui.js';
 
@@ -43,6 +44,7 @@ let notifications = { items: [], unread: 0 };
 let notificationsReady = false;
 let notificationsTimer = null;
 let adminSentNotifications = [];
+let lastAlertedNotificationId = null;
 
 const PAYMENT_ICONS = { cash: 'cash', transfer: 'transfer', wallet: 'wallet', card: 'card' };
 const ADMIN_TABS = [
@@ -115,6 +117,8 @@ function statusBadge(status) {
 function paymentBadge(status) {
   if (status === 'paid') return '<span class="badge badge-paid">Pagado</span>';
   if (status === 'refunded') return '<span class="badge badge-violet">Reembolsado</span>';
+  if (status === 'review') return '<span class="badge badge-review">Pago en revisión</span>';
+  if (status === 'rejected') return '<span class="badge badge-rejected">Pago rechazado</span>';
   return '<span class="badge badge-pending">Pago pendiente</span>';
 }
 
@@ -805,6 +809,8 @@ function renderActiveRideCard(ride, viewer) {
   let side = '';
 
   if (isClient) {
+    const canSubmitPayment = unpaid && ride.paymentStatus !== 'review' && ride.status !== 'cancelled';
+    const rejection = ride.paymentStatus === 'rejected' ? String(ride.payment?.rejectionReason || '').trim() : '';
     side = `
       <div class="fare-box">
         <h4>Desglose del costo</h4>
@@ -817,9 +823,12 @@ function renderActiveRideCard(ride, viewer) {
           ${paymentBadge(ride.paymentStatus)}
         </div>
         ${ride.payment ? `<p class="tiny muted" style="margin-top:8px">${esc(ride.payment.methodName || 'Método registrado')} · ref. ${esc(ride.payment.reference || ride.code)}</p>` : ''}
+        ${ride.payment?.submittedAt ? `<p class="tiny muted" style="margin-top:4px">Enviado a revisión: ${formatDate(ride.payment.submittedAt)}</p>` : ''}
       </div>
-      ${unpaid && ['assigned', 'in_progress'].includes(ride.status) && paymentMethods.length ? `<button type="button" class="btn btn-primary btn-block" data-action="open-payment" data-id="${esc(ride.id)}">${icon('wallet')} Pagar servicio</button>` : ''}
-      ${unpaid && ride.status === 'assigned' && !paymentMethods.length ? `<div class="notice warn">${icon('alert')}<span>Administración aún no ha habilitado métodos de pago.</span></div>` : ''}
+      ${ride.paymentStatus === 'review' ? `<div class="notice info">${icon('clock')}<div><strong>Pago en revisión.</strong><br>Administración está validando tu comprobante. Espera la aprobación para completar el pago.</div></div>` : ''}
+      ${rejection ? `<div class="notice danger">${icon('alert')}<div><strong>Pago rechazado.</strong><br>${esc(rejection)}</div></div>` : ''}
+      ${canSubmitPayment && paymentMethods.length ? `<button type="button" class="btn btn-primary btn-block" data-action="open-payment" data-id="${esc(ride.id)}">${icon('wallet')} ${ride.paymentStatus === 'rejected' ? 'Reenviar comprobante' : 'Enviar pago a revisión'}</button>` : ''}
+      ${unpaid && ride.paymentStatus !== 'review' && !paymentMethods.length ? `<div class="notice warn">${icon('alert')}<span>Administración aún no ha habilitado métodos de pago.</span></div>` : ''}
       ${['searching', 'assigned'].includes(ride.status) ? `<button type="button" class="btn btn-danger btn-block" data-action="cancel-ride" data-id="${esc(ride.id)}">${icon('x')} Cancelar solicitud</button>` : ''}
       <a class="btn btn-secondary btn-block" href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${ride.pickup?.lat},${ride.pickup?.lng};${ride.dropoff?.lat},${ride.dropoff?.lng}" target="_blank" rel="noopener">${icon('external')} Ver ruta en OpenStreetMap</a>`;
   }
@@ -979,17 +988,28 @@ function viewClientPayments(user) {
   const methods = Store.getPaymentMethods(true);
   const rides = Store.getClientRides(user.id);
   const paidRides = rides.filter((ride) => ride.paymentStatus === 'paid');
+  const reviewRides = rides.filter((ride) => ride.paymentStatus === 'review');
+  const rejectedRides = rides.filter((ride) => ride.paymentStatus === 'rejected');
   const active = Store.getClientActiveRide(user.id);
-  const due = active && active.paymentStatus !== 'paid' ? active : null;
+  const due = active && !['paid', 'refunded', 'review'].includes(active.paymentStatus) ? active : null;
+  const reviewRows = reviewRides.length
+    ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Enviado</th><th>Método</th><th>Referencia</th><th>Total</th><th>Estatus</th></tr></thead><tbody>${reviewRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${formatDate(ride.payment?.submittedAt)}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td><td>${paymentBadge(ride.paymentStatus)}</td></tr>`).join('')}</tbody></table></div>`
+    : emptyState('Sin pagos en revisión', 'Cuando envíes un comprobante aparecerá aquí mientras administración lo valida.', 'clock');
+  const rejectedCards = rejectedRides.length
+    ? `<div class="method-list">${rejectedRides.map((ride) => `<div class="notice danger">${icon('alert')}<div><strong>Servicio ${esc(ride.code)} · ${money(ride.fare?.total, ride.fare?.currency)}</strong><br>${esc(ride.payment?.rejectionReason || 'Administración rechazó el pago.')}<div class="form-actions" style="margin-top:8px"><button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(ride.id)}">Enviar nuevo comprobante</button></div></div></div>`).join('')}</div>`
+    : '';
   return {
     title: 'Pagos',
     html: `<section class="dashboard"><div class="container">
-      ${dashHead('Panel de cliente', 'Pagos', 'Métodos publicados por administración e historial de tus servicios.')}
+      ${dashHead('Panel de cliente', 'Pagos', 'Envía tu comprobante, espera la aprobación de administración y consulta tu historial.')}
       ${panelTabs(user, 'pagos')}
-      ${due ? `<div class="notice warn" style="margin-bottom:18px">${icon('wallet')}<div><strong>Servicio ${esc(due.code)} con pago pendiente.</strong> Total ${money(due.fare?.total, due.fare?.currency)}. <button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(due.id)}">Pagar ahora</button></div></div>` : ''}
+      ${due ? `<div class="notice warn" style="margin-bottom:18px">${icon('wallet')}<div><strong>Servicio ${esc(due.code)} con pago pendiente.</strong> Total ${money(due.fare?.total, due.fare?.currency)}. <button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(due.id)}">Enviar pago</button></div></div>` : ''}
+      ${reviewRides.length ? `<div class="notice info" style="margin-bottom:18px">${icon('clock')}<div><strong>Tienes ${reviewRides.length} pago${reviewRides.length === 1 ? '' : 's'} en revisión.</strong> Administración lo aprobará o rechazará con un comentario.</div></div>` : ''}
+      ${rejectedCards ? `<div class="panel"><div class="panel-head"><div><h3>Pagos rechazados</h3><p>Revisa el motivo y envía un nuevo comprobante.</p></div></div><div class="panel-body">${rejectedCards}</div></div>` : ''}
+      <div class="panel"><div class="panel-head"><div><h3>Pagos en revisión</h3><p>Comprobantes enviados que esperan aprobación de administración.</p></div></div><div class="panel-body flush">${reviewRows}</div></div>
       <div class="panel"><div class="panel-head"><div><h3>Métodos para pagar</h3><p>Administración puede activar, desactivar o actualizar estos datos.</p></div></div><div class="panel-body">${paymentMethodsCards(methods)}</div></div>
-      <div class="panel"><div class="panel-head"><div><h3>Pagos registrados</h3><p>Historial de servicios marcados como pagados.</p></div></div><div class="panel-body flush">
-        ${paidRides.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Fecha</th><th>Método</th><th>Referencia</th><th>Total</th></tr></thead><tbody>${paidRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${formatDate(ride.payment?.paidAt || ride.completedAt)}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Sin pagos registrados', 'Cuando pagues un servicio aparecerá en este historial.', 'wallet')}
+      <div class="panel"><div class="panel-head"><div><h3>Pagos registrados</h3><p>Historial de servicios con pago aprobado.</p></div></div><div class="panel-body flush">
+        ${paidRides.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Fecha</th><th>Método</th><th>Referencia</th><th>Total</th></tr></thead><tbody>${paidRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${formatDate(ride.payment?.approvedAt || ride.payment?.paidAt || ride.completedAt)}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Sin pagos registrados', 'Cuando administración apruebe un pago aparecerá en este historial.', 'wallet')}
       </div></div>
     </div></section>`
   };
@@ -1079,6 +1099,7 @@ function viewClientRequest(user) {
             <p class="hint" data-role="req-drivers" style="margin-top:12px">Selecciona un origen para ver conductores disponibles.</p>
             <button type="submit" class="btn btn-primary btn-block" id="request-submit" disabled>${icon('navigation')} Solicitar y asignar conductor</button>
             <div class="notice" style="margin-top:14px">${icon('shield')}<span>La asignación es automática al conductor aprobado, disponible y más cercano. Los conductores con un servicio activo quedan excluidos.</span></div>
+            <div class="notice info" style="margin-top:12px">${icon('wallet')}<span>Al solicitar podrás enviar tu pago. Administración lo revisará y lo aprobará o rechazará con un comentario.</span></div>
             <p class="hint">${methods.length ? `Métodos de pago disponibles: ${esc(methods.map((method) => method.name).join(', '))}.` : 'Administración aún no publica métodos de pago.'}</p>
           </aside>
         </div>
@@ -1305,14 +1326,34 @@ async function searchAddress(query) {
   });
 }
 
+function requestLocationPermissionPrompt() {
+  if (!navigator.geolocation) return;
+  const ask = () => navigator.geolocation.getCurrentPosition(() => {}, () => {}, { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
+  try {
+    if (navigator.permissions?.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+        if (status.state === 'prompt') ask();
+      }).catch(() => ask());
+    } else {
+      ask();
+    }
+  } catch {
+    // El navegador solicitará permiso al usar la ubicación.
+  }
+}
+
 function getCurrentPosition() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new Error('Tu navegador no permite obtener la ubicación.'));
       return;
     }
-    navigator.geolocation.getCurrentPosition(resolve, () => {
-      reject(new Error('No pudimos obtener tu ubicación. Revisa los permisos del navegador.'));
+    navigator.geolocation.getCurrentPosition(resolve, (error) => {
+      if (error?.code === 1) {
+        reject(new Error('Permiso de ubicación denegado. Actívalo en los ajustes del navegador o de la app.'));
+      } else {
+        reject(new Error('No pudimos obtener tu ubicación. Revisa los permisos del navegador.'));
+      }
     }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
   });
 }
@@ -1608,11 +1649,11 @@ function viewProfile(user) {
 function notificationList(items, compact = false) {
   if (!items.length) return emptyState('Sin notificaciones', 'Cuando administración envíe un aviso aparecerá aquí.', 'bell');
   return `<div class="notification-list ${compact ? 'compact' : ''}">${items.map((item) => `<article class="notification-item ${item.read ? '' : 'unread'}">
-    <span class="notification-dot ${esc(item.kind || 'info')}">${icon(item.kind === 'success' ? 'check' : item.kind === 'warning' || item.kind === 'alert' ? 'alert' : 'info')}</span>
+    <span class="notification-dot ${esc(item.kind || 'info')}">${icon(item.kind === 'success' ? 'check' : ['warning', 'alert', 'request'].includes(item.kind) ? 'alert' : 'info')}</span>
     <div class="notification-copy">
       <div class="notification-head"><strong>${esc(item.title)}</strong><span class="tiny muted">${formatDate(item.createdAt)}</span></div>
       <p>${esc(item.body)}</p>
-      <span class="badge no-dot ${item.general ? 'badge-cyan' : 'badge-violet'}">${item.general ? 'General' : 'Para ti'}</span>
+      <span class="badge no-dot ${item.general ? 'badge-cyan' : 'badge-violet'}">${item.targetName && !item.general ? `Para: ${esc(item.targetName)}` : item.general ? 'General' : 'Para ti'}</span>
       ${item.read ? '' : '<span class="badge badge-pending">Nueva</span>'}
     </div>
   </article>`).join('')}</div>`;
@@ -1807,7 +1848,11 @@ function viewAdminPanel(user, section, base) {
 
   if (section === 'pagos') {
     const methods = Store.getPaymentMethods(false);
-    body = `<div class="panel"><div class="panel-head"><div><h3>Métodos de pago publicados</h3><p>Los clientes verán los métodos habilitados al pagar un servicio asignado.</p></div>${isAdmin ? `<button type="button" class="btn btn-sm btn-primary" data-action="add-method">${icon('plus')} Agregar método</button>` : '<span class="badge">Solo lectura</span>'}</div><div class="panel-body">
+    const pendingPayments = Store.getAllRides().filter((ride) => ride.paymentStatus === 'review');
+    const pendingPaymentsPanel = `<div class="panel"><div class="panel-head"><div><h3>Pagos por aprobar</h3><p>Comprobantes enviados por clientes que esperan aprobación o rechazo.</p></div><span class="badge ${pendingPayments.length ? 'badge-review' : ''}">${pendingPayments.length} en revisión</span></div><div class="panel-body flush">
+      ${pendingPayments.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Cliente</th><th>Método</th><th>Referencia</th><th>Total</th><th>Enviado</th><th></th></tr></thead><tbody>${pendingPayments.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.client?.name || 'Cliente')}<span class="cell-sub">${esc(ride.client?.phone || '')}</span></td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td><td>${formatDate(ride.payment?.submittedAt)}</td><td><div class="table-actions"><button type="button" class="btn btn-sm btn-primary" data-action="approve-payment" data-id="${esc(ride.id)}">Aprobar</button><button type="button" class="btn btn-sm btn-danger" data-action="reject-payment" data-id="${esc(ride.id)}">Rechazar</button></div></td></tr>`).join('')}</tbody></table></div>` : emptyState('Sin pagos por aprobar', 'Los comprobantes enviados por clientes aparecerán aquí.', 'wallet')}
+    </div></div>`;
+    body = `${pendingPaymentsPanel}<div class="panel"><div class="panel-head"><div><h3>Métodos de pago publicados</h3><p>Los clientes verán los métodos habilitados al pagar un servicio asignado.</p></div>${isAdmin ? `<button type="button" class="btn btn-sm btn-primary" data-action="add-method">${icon('plus')} Agregar método</button>` : '<span class="badge">Solo lectura</span>'}</div><div class="panel-body">
       ${methods.length ? `<div class="pay-grid">${methods.map((method) => `<article class="pay-card">
         <div class="pay-head"><span class="pay-icon">${icon(PAYMENT_ICONS[method.type] || 'wallet')}</span><div><strong>${esc(method.name)}</strong><span class="tiny muted">${method.enabled ? 'Habilitado' : 'Deshabilitado'}</span></div></div>
         <div class="details">
@@ -1875,12 +1920,26 @@ function viewAdminPanel(user, section, base) {
 
   if (section === 'notificaciones') {
     const users = Store.getUsers().filter((member) => member.role !== 'admin');
+    const groups = [
+      ['client', 'Clientes'],
+      ['driver', 'Conductores'],
+      ['moderator', 'Moderadores'],
+      ['support', 'Atención al cliente']
+    ];
+    const userOptions = groups
+      .map(([role, label]) => {
+        const members = users.filter((member) => member.role === role);
+        if (!members.length) return '';
+        return `<optgroup label="${esc(label)}">${members.map((member) => `<option value="${esc(member.id)}">${esc(member.name)} · ${esc(member.email)}</option>`).join('')}</optgroup>`;
+      })
+      .join('');
     body = `<div class="grid-2" style="align-items:start">
-      <div class="panel" style="margin:0"><div class="panel-head"><div><h3>Enviar notificación</h3><p>Los clientes y conductores la verán en la app y recibirán aviso en Android.</p></div></div><div class="panel-body">
+      <div class="panel" style="margin:0"><div class="panel-head"><div><h3>Enviar notificación</h3><p>Envía un aviso a toda la plataforma o a un solo usuario. En Android se muestra como aviso emergente con sonido.</p></div></div><div class="panel-body">
         <form data-form="admin-notification">
           <div class="form-grid">
-            <div class="field"><label>Destinatario</label><select class="select" name="target"><option value="all">Todos los usuarios</option>${users.map((member) => `<option value="${esc(member.id)}">${esc(member.name)} · ${esc(roleLabel(member.role))}</option>`).join('')}</select></div>
+            <div class="field"><label>Destinatario</label><select class="select" name="targetMode" data-notification-target-mode><option value="all">Todos los usuarios</option><option value="single">Un solo usuario</option></select></div>
             <div class="field"><label>Tipo</label><select class="select" name="kind"><option value="info">Información</option><option value="success">Buena noticia</option><option value="warning">Aviso</option><option value="alert">Importante</option></select></div>
+            <div class="field span-2 hidden" data-role="notification-user"><label>Usuario específico</label><select class="select" name="target">${userOptions || '<option value="">No hay usuarios disponibles</option>'}</select><span class="hint">Solo este usuario recibirá el aviso.</span></div>
             <div class="field span-2"><label>Título</label><input class="input" name="title" maxlength="120" required placeholder="Ej. Nueva tarifa disponible" /></div>
             <div class="field span-2"><label>Mensaje</label><textarea class="textarea" name="body" rows="4" required placeholder="Escribe el mensaje que recibirá el usuario."></textarea></div>
           </div>
@@ -2023,22 +2082,24 @@ function openRideModal(rideId, viewer = 'client') {
 
   const paymentActions = canPayment
     ? `<div class="card-soft" style="padding:16px;margin-top:14px">
-        <span class="label">Estado del pago</span>
-        <div class="chip-row" style="margin-top:8px">
+        <span class="label">Revisión del pago</span>
+        ${ride.paymentStatus === 'review' ? `<div class="notice info" style="margin-top:8px">${icon('clock')}<span>El cliente envió un comprobante. Aprueba o rechaza el pago con un comentario.</span></div><div class="chip-row" style="margin-top:8px"><button type="button" class="btn btn-sm btn-primary" data-action="approve-payment" data-id="${esc(ride.id)}">${icon('check')} Aprobar pago</button><button type="button" class="btn btn-sm btn-danger" data-action="reject-payment" data-id="${esc(ride.id)}">${icon('x')} Rechazar pago</button></div>` : `<div class="chip-row" style="margin-top:8px">
           <button type="button" class="btn btn-sm btn-secondary" data-action="admin-set-payment" data-id="${esc(ride.id)}" data-status="paid">${icon('check')} Pagado</button>
           <button type="button" class="btn btn-sm btn-secondary" data-action="admin-set-payment" data-id="${esc(ride.id)}" data-status="pending">${icon('clock')} Pendiente</button>
           <button type="button" class="btn btn-sm btn-secondary" data-action="admin-set-payment" data-id="${esc(ride.id)}" data-status="refunded">${icon('refresh')} Reembolsado</button>
-        </div>
+        </div>`}
       </div>`
     : '';
 
+  const canClientPay = !['paid', 'refunded', 'review'].includes(ride.paymentStatus) && ['searching', 'assigned', 'in_progress', 'completed'].includes(ride.status);
   const clientActions = isClient
     ? `<div class="card-soft" style="padding:16px;margin-top:14px">
         <span class="label">Acciones del cliente</span>
         <div class="chip-row" style="margin-top:8px">
-          ${ride.paymentStatus !== 'paid' && ['assigned', 'in_progress', 'completed'].includes(ride.status) ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(ride.id)}">${icon('wallet')} Pagar</button>` : ''}
+          ${canClientPay ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(ride.id)}">${icon('wallet')} ${ride.paymentStatus === 'rejected' ? 'Reenviar comprobante' : 'Enviar pago a revisión'}</button>` : ''}
           ${['searching', 'assigned'].includes(ride.status) ? `<button type="button" class="btn btn-sm btn-danger" data-action="cancel-ride" data-id="${esc(ride.id)}">${icon('x')} Cancelar</button>` : ''}
         </div>
+        ${ride.paymentStatus === 'review' ? '<p class="hint" style="margin-top:10px">Pago en revisión por administración.</p>' : ''}
         ${ride.status === 'completed' && !ride.rating ? ratingFormHtml(ride) : ''}
         ${ride.rating ? `<p class="hint" style="margin-top:10px">Tu opinión: ${starsHtml(ride.rating.stars)} ${esc(ride.rating.comment || '')}</p>` : ''}
       </div>`
@@ -2055,7 +2116,7 @@ function openRideModal(rideId, viewer = 'client') {
     : '';
 
   const paymentInfo = ride.payment
-    ? `<div class="fare-line"><span>Método</span><span>${esc(ride.payment.methodName || '—')}</span></div><div class="fare-line"><span>Referencia</span><span>${esc(ride.payment.reference || '—')}</span></div><div class="fare-line"><span>Pagado</span><span>${formatDate(ride.payment.paidAt)}</span></div>`
+    ? `<div class="fare-line"><span>Estatus</span><span>${paymentBadge(ride.paymentStatus)}</span></div><div class="fare-line"><span>Método</span><span>${esc(ride.payment.methodName || '—')}</span></div><div class="fare-line"><span>Referencia</span><span>${esc(ride.payment.reference || '—')}</span></div>${ride.payment.submittedAt ? `<div class="fare-line"><span>Enviado</span><span>${formatDate(ride.payment.submittedAt)}</span></div>` : ''}${ride.payment.approvedAt ? `<div class="fare-line"><span>Aprobado</span><span>${formatDate(ride.payment.approvedAt)}</span></div>` : ''}${ride.payment.rejectionReason ? `<div class="fare-line"><span>Motivo del rechazo</span><span>${esc(ride.payment.rejectionReason)}</span></div>` : ''}`
     : '<p class="hint">El servicio aún no registra un pago.</p>';
   const methodDetails = method
     ? `<p class="hint" style="margin-top:8px">${esc(method.instructions || '')}${method.accountNumber ? ` · Cuenta: ${esc(method.accountNumber)}` : ''}${method.link ? ` · ${esc(method.link)}` : ''}</p>`
@@ -2126,6 +2187,24 @@ function openPaymentModal(rideId) {
   if (!ride || !user) return;
   const methods = Store.getPaymentMethods(true);
   clearModalMap();
+  if (ride.paymentStatus === 'paid') {
+    openModal({
+      title: `Pago aprobado · ${ride.code}`,
+      subtitle: `${typeLabel(ride.type)} · ${money(ride.fare?.total, ride.fare?.currency)}`,
+      body: `<div class="notice success">${icon('check')}<div><strong>Este servicio ya está pagado.</strong><br>Método: ${esc(ride.payment?.methodName || '—')} · Referencia: ${esc(ride.payment?.reference || '—')}</div></div>`,
+      footer: '<button type="button" class="btn btn-secondary" data-close-modal>Cerrar</button>'
+    });
+    return;
+  }
+  if (ride.paymentStatus === 'review') {
+    openModal({
+      title: `Pago en revisión · ${ride.code}`,
+      subtitle: `${typeLabel(ride.type)} · ${money(ride.fare?.total, ride.fare?.currency)}`,
+      body: `<div class="notice info">${icon('clock')}<div><strong>Tu pago está en revisión.</strong><br>Administración validará el comprobante y te avisará cuando lo apruebe o rechace.</div></div>`,
+      footer: '<button type="button" class="btn btn-secondary" data-close-modal>Cerrar</button>'
+    });
+    return;
+  }
   if (!methods.length) {
     openModal({
       title: 'Sin métodos de pago',
@@ -2134,21 +2213,42 @@ function openPaymentModal(rideId) {
     });
     return;
   }
+  const rejected = ride.paymentStatus === 'rejected'
+    ? `<div class="notice danger" style="margin-bottom:16px">${icon('alert')}<div><strong>Pago anterior rechazado.</strong><br>${esc(ride.payment?.rejectionReason || 'Administración rechazó el comprobante.')}</div></div>`
+    : '';
   const body = `<form data-form="pay-ride">
     <input type="hidden" name="rideId" value="${esc(ride.id)}" />
-    <div class="notice info" style="margin-bottom:16px">${icon('info')}<div><strong>Pago de ${esc(ride.code)}</strong><br>Total a pagar: ${money(ride.fare?.total, ride.fare?.currency)}. Registra el pago con el método y la referencia correspondientes para su conciliación.</div></div>
+    ${rejected}
+    <div class="notice info" style="margin-bottom:16px">${icon('info')}<div><strong>Envía el pago de ${esc(ride.code)} a revisión</strong><br>Total a pagar: ${money(ride.fare?.total, ride.fare?.currency)}. Elige el método, registra la referencia y espera la aprobación de administración.</div></div>
     <div class="method-list">${methods
       .map(
         (method, index) => `<label class="method-option"><input type="radio" name="methodId" value="${esc(method.id)}" ${index === 0 ? 'checked' : ''} required /><span><strong>${esc(method.name)}</strong><span>${esc(method.instructions || 'Método de pago disponible')}</span>${method.accountNumber ? `<span>Cuenta: ${esc(method.accountNumber)}</span>` : ''}${method.link ? `<span>Link: ${esc(method.link)}</span>` : ''}</span></label>`
       )
       .join('')}</div>
-    <div class="field" style="margin-top:16px"><label>Referencia o comprobante</label><input class="input" name="reference" value="${esc(ride.code)}" placeholder="Código o folio del pago" /></div>
-    <div class="form-actions"><button type="submit" class="btn btn-primary">${icon('check')} Confirmar pago</button></div>
+    <div class="field" style="margin-top:16px"><label>Referencia o comprobante</label><input class="input" name="reference" value="${esc(ride.payment?.reference || ride.code)}" placeholder="Código o folio del pago" required /></div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">${icon('wallet')} Enviar pago a revisión</button></div>
   </form>`;
   openModal({
     title: `Pagar servicio ${ride.code}`,
     subtitle: `${typeLabel(ride.type)} · ${money(ride.fare?.total, ride.fare?.currency)}`,
     body,
+    footer: '<button type="button" class="btn btn-secondary" data-close-modal>Cancelar</button>'
+  });
+}
+
+function openRejectPaymentModal(rideId) {
+  const ride = Store.getRide(rideId);
+  if (!ride) return;
+  clearModalMap();
+  openModal({
+    title: `Rechazar pago · ${ride.code}`,
+    subtitle: `${typeLabel(ride.type)} · ${money(ride.fare?.total, ride.fare?.currency)}`,
+    body: `<form data-form="reject-payment">
+      <input type="hidden" name="rideId" value="${esc(ride.id)}" />
+      <div class="notice warn" style="margin-bottom:16px">${icon('alert')}<span>El cliente recibirá el motivo del rechazo y podrá enviar un nuevo comprobante.</span></div>
+      <div class="field"><label>Motivo del rechazo</label><textarea class="textarea" name="comment" rows="4" required placeholder="Ej. La referencia no coincide con el pago recibido."></textarea></div>
+      <div class="form-actions"><button type="submit" class="btn btn-danger">${icon('x')} Rechazar pago</button></div>
+    </form>`,
     footer: '<button type="button" class="btn btn-secondary" data-close-modal>Cancelar</button>'
   });
 }
@@ -2362,7 +2462,9 @@ async function handleSubmit(event) {
       }
       notifications = { items: [], unread: 0 };
       notificationsReady = false;
+      lastAlertedNotificationId = null;
       await refreshNotifications();
+      if (['client', 'driver'].includes(result.user.role)) requestLocationPermissionPrompt();
       showToast(`Bienvenido, ${result.user.name}.`, 'success');
       location.hash = `#${roleHome(result.user)}`;
     }
@@ -2406,6 +2508,7 @@ async function handleSubmit(event) {
       notifications = { items: [], unread: 0 };
       notificationsReady = false;
       await refreshNotifications();
+      requestLocationPermissionPrompt();
       location.hash = isDriver ? '#/conductor' : '#/cliente';
     }
 
@@ -2463,6 +2566,9 @@ async function handleSubmit(event) {
         showToast('Servicio creado. No hay conductores disponibles ahora; administración puede asignar uno.', 'warn', 'Buscando conductor');
       }
       location.hash = '#/cliente';
+      if (result.ride?.id) {
+        setTimeout(() => openPaymentModal(result.ride.id), 350);
+      }
     }
 
     if (type === 'update-profile') {
@@ -2585,8 +2691,14 @@ async function handleSubmit(event) {
 
     if (type === 'admin-notification') {
       setButtonBusy(submit, true, 'Enviando…');
+      const targetMode = form.elements.targetMode?.value || 'all';
+      const target = targetMode === 'single' ? form.elements.target?.value : 'all';
+      if (targetMode === 'single' && !target) {
+        showToast('Elige el usuario que recibirá la notificación.', 'warn');
+        return;
+      }
       const result = await Store.sendNotification({
-        target: form.elements.target.value,
+        target,
         kind: form.elements.kind.value,
         title: form.elements.title.value,
         body: form.elements.body.value
@@ -2617,7 +2729,19 @@ async function handleSubmit(event) {
         return;
       }
       closeModal();
-      showToast('Pago registrado. ¡Gracias!', 'success');
+      showToast('Pago enviado a revisión. Administración lo aprobará o rechazará.', 'success', 'Pago en revisión');
+      render();
+    }
+
+    if (type === 'reject-payment') {
+      setButtonBusy(submit, true, 'Rechazando…');
+      const result = await Store.reviewPayment(form.elements.rideId.value, 'reject', form.elements.comment.value);
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return;
+      }
+      closeModal();
+      showToast('Pago rechazado. El cliente recibió el motivo.', 'info');
       render();
     }
 
@@ -2691,6 +2815,7 @@ async function handleClick(event) {
     if (action === 'logout') {
       notifications = { items: [], unread: 0 };
       notificationsReady = false;
+      lastAlertedNotificationId = null;
       await Store.logout();
       updateNotificationBadge();
       showToast('Sesión cerrada.', 'info');
@@ -2861,6 +2986,36 @@ async function handleClick(event) {
     }
     if (action === 'open-payment') {
       openPaymentModal(target.dataset.id);
+      return;
+    }
+    if (action === 'approve-payment') {
+      if (!['admin', 'support'].includes(user?.role)) {
+        showToast('Solo administración o atención al cliente puede aprobar pagos.', 'error');
+        return;
+      }
+      const ride = Store.getRide(target.dataset.id);
+      const confirmed = await confirmDialog({
+        title: 'Aprobar pago',
+        message: `Se marcará como pagado el servicio ${ride?.code || ''} por ${money(ride?.fare?.total, ride?.fare?.currency)}. ¿Continuar?`,
+        confirmLabel: 'Aprobar pago'
+      });
+      if (!confirmed) return;
+      const result = await Store.reviewPayment(target.dataset.id, 'approve', '');
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return;
+      }
+      closeModal(true);
+      showToast('Pago aprobado. El cliente fue notificado.', 'success');
+      render();
+      return;
+    }
+    if (action === 'reject-payment') {
+      if (!['admin', 'support'].includes(user?.role)) {
+        showToast('Solo administración o atención al cliente puede rechazar pagos.', 'error');
+        return;
+      }
+      openRejectPaymentModal(target.dataset.id);
       return;
     }
     if (action === 'ride-detail') {
@@ -3042,6 +3197,11 @@ function handleChange(event) {
     filterUserRows();
     return;
   }
+  if (target.matches('[data-notification-target-mode]')) {
+    const field = document.querySelector('[data-role="notification-user"]');
+    field?.classList.toggle('hidden', target.value !== 'single');
+    return;
+  }
   if (target.matches('[data-role-select]')) {
     const select = target;
     const previous = select.dataset.current;
@@ -3109,6 +3269,53 @@ function updateNotificationBadge() {
   button.innerHTML = `${icon('bell')}${notifications.unread ? `<span class="notif-badge">${notifications.unread > 99 ? '99+' : notifications.unread}</span>` : ''}`;
 }
 
+let alertAudioContext = null;
+
+function playAlertSound() {
+  try {
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) return;
+    alertAudioContext = alertAudioContext || new AudioCtor();
+    if (alertAudioContext.state === 'suspended') alertAudioContext.resume();
+    const now = alertAudioContext.currentTime;
+    [0, 0.28, 0.56].forEach((offset, index) => {
+      const oscillator = alertAudioContext.createOscillator();
+      const gain = alertAudioContext.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(index === 2 ? 1040 : 880, now + offset);
+      gain.gain.setValueAtTime(0.0001, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.35, now + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.22);
+      oscillator.connect(gain);
+      gain.connect(alertAudioContext.destination);
+      oscillator.start(now + offset);
+      oscillator.stop(now + offset + 0.24);
+    });
+  } catch {
+    // El sistema puede bloquear sonidos sin interacción previa.
+  }
+}
+
+function showServiceAlert(item) {
+  if (!item) return;
+  if (isModalOpen() || document.querySelector('.modal-overlay')) {
+    showToast(item.body, 'warn', item.title);
+    return;
+  }
+  const overlay = openModal({
+    title: item.title || 'Nueva solicitud de servicio',
+    subtitle: 'PinguiRiders · aviso para conductores',
+    body: `<div class="notice warn">${icon('alert')}<div><strong>${esc(item.title || 'Nueva solicitud de servicio')}</strong><br>${esc(item.body || '')}</div></div>
+      <p class="hint" style="margin-top:12px">Revisa tu panel para iniciar o liberar el servicio asignado.</p>`,
+    footer: '<button type="button" class="btn btn-secondary" data-close-modal>Ahora no</button><button type="button" class="btn btn-primary" data-alert-open-service>Ver mi panel</button>'
+  });
+  overlay.querySelector('[data-alert-open-service]')?.addEventListener('click', () => {
+    closeModal(true);
+    if (currentPath === '/conductor') render();
+    else location.hash = '#/conductor';
+  });
+}
+
 async function refreshNotifications({ announce = false, rerender = true } = {}) {
   const session = Store.getSessionUser();
   if (!session) {
@@ -3120,12 +3327,22 @@ async function refreshNotifications({ announce = false, rerender = true } = {}) 
   const result = await Store.getNotifications();
   if (!result.ok) return;
   const previousUnread = notifications.unread;
+  const previousIds = new Set(notifications.items.map((item) => item.id));
   const wasReady = notificationsReady;
   notifications = { items: result.items || [], unread: result.unread || 0 };
   updateNotificationBadge();
-  if (wasReady && announce && notifications.unread > previousUnread) {
-    const latest = notifications.items.find((item) => !item.read);
-    if (latest) showToast(latest.body, latest.kind === 'alert' ? 'warning' : 'info', latest.title);
+  if (wasReady && announce) {
+    const fresh = notifications.items.filter((item) => !item.read && !previousIds.has(item.id));
+    const requestAlert = fresh.find((item) => item.kind === 'request' && item.id !== lastAlertedNotificationId);
+    if (requestAlert && session.role === 'driver') {
+      lastAlertedNotificationId = requestAlert.id;
+      playAlertSound();
+      if (navigator.vibrate) navigator.vibrate([220, 120, 220]);
+      showServiceAlert(requestAlert);
+    } else if (notifications.unread > previousUnread) {
+      const latest = fresh[0] || notifications.items.find((item) => !item.read);
+      if (latest) showToast(latest.body, latest.kind === 'alert' ? 'warning' : 'info', latest.title);
+    }
   }
   notificationsReady = true;
   if (currentPath === '/notificaciones' && rerender) render();
@@ -3138,7 +3355,7 @@ async function pollUpdates() {
   const after = JSON.stringify(Store.getDB()?.rides || []);
   await refreshNotifications({ announce: true });
   const formPaths = ['/cliente/solicitar', '/registro', '/login', '/admin/tarifas', '/admin/configuracion', '/admin/notificaciones', '/perfil'];
-  if (before !== after && !formPaths.some((path) => currentPath.startsWith(path)) && !document.querySelector('.modal-backdrop')) {
+  if (before !== after && !formPaths.some((path) => currentPath.startsWith(path)) && !isModalOpen()) {
     render();
   }
 }
@@ -3162,6 +3379,19 @@ async function boot() {
   if (!location.hash) history.replaceState(null, '', '#/');
   render();
   await refreshNotifications();
+  const bootUser = Store.getSessionUser();
+  if (bootUser && ['client', 'driver'].includes(bootUser.role)) requestLocationPermissionPrompt();
+  if (bootUser?.role === 'driver' && new URLSearchParams(location.search).get('native_alert') === '1') {
+    const alertId = new URLSearchParams(location.search).get('notification_id');
+    const alertItem = notifications.items.find((item) => (!alertId || item.id === alertId) && item.kind === 'request')
+      || notifications.items.find((item) => !item.read && item.kind === 'request');
+    if (alertItem) {
+      lastAlertedNotificationId = alertItem.id;
+      playAlertSound();
+      showServiceAlert(alertItem);
+    }
+    history.replaceState(null, '', location.pathname + (location.hash || '#/conductor'));
+  }
   if (notificationsTimer) clearInterval(notificationsTimer);
   notificationsTimer = setInterval(pollUpdates, 20000);
   document.addEventListener('visibilitychange', () => {

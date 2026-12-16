@@ -2,6 +2,8 @@
     <string name="app_name">PinguiRiders</string>
     <string name="notification_channel_name">Avisos de PinguiRiders</string>
     <string name="notification_channel_description">Viajes, pagos y mensajes de la plataforma</string>
+    <string name="request_channel_name">Solicitudes de servicio</string>
+    <string name="request_channel_description">Avisos urgentes con sonido cuando se asigna un servicio</string>
     <string name="service_channel_name">Servicio de avisos</string>
     <string name="service_channel_description">Mantiene las notificaciones activas mientras tu sesión está abierta</string>
 </resources>

@@ -9,6 +9,9 @@ function pr_cors(): void
     header('Access-Control-Allow-Headers: Content-Type, Authorization');
     header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
     header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    header('Expires: 0');
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
         http_response_code(204);
         exit;
@@ -310,6 +313,9 @@ try {
         $chosen = pr_assign_nearest($db, $db['rides'][0]);
         pr_save_ride($pdo, $db['rides'][0]);
         pr_save_all_users($db);
+        if ($chosen) {
+            pr_notify_new_service($db['rides'][0], (string) $chosen['id']);
+        }
         pr_ok([
             'ride' => pr_ride_with_users($db, $db['rides'][0]),
             'driver' => $chosen ? pr_public_user($chosen, $viewer) : null,
@@ -341,6 +347,9 @@ try {
         $chosen = pr_assign_nearest($db, $db['rides'][$index]);
         pr_save_ride($pdo, $db['rides'][$index]);
         pr_save_all_users($db);
+        if ($chosen) {
+            pr_notify_new_service($db['rides'][$index], (string) $chosen['id']);
+        }
         pr_ok([
             'ride' => pr_ride_with_users($db, $db['rides'][$index]),
             'driver' => $chosen ? pr_public_user($chosen, $viewer) : null,
@@ -402,6 +411,7 @@ try {
             unset($item);
             pr_save_ride($pdo, $ride);
             pr_save_all_users($db);
+            pr_notify_new_service($ride, (string) $driver['id']);
         }
         pr_ok(['ride' => pr_ride_with_users($db, $ride), 'db' => pr_snapshot($viewer)]);
     }
@@ -473,7 +483,7 @@ try {
             $ride['driverId'] = null;
             $ride['status'] = 'searching';
             $ride['assignment'] = null;
-            pr_assign_nearest($db, $ride);
+            $chosen = pr_assign_nearest($db, $ride);
             foreach ($db['rides'] as &$item) {
                 if (($item['id'] ?? '') === ($ride['id'] ?? '')) {
                     $item = $ride;
@@ -483,6 +493,9 @@ try {
             unset($item);
             pr_save_ride($pdo, $ride);
             pr_save_all_users($db);
+            if ($chosen) {
+                pr_notify_new_service($ride, (string) $chosen['id']);
+            }
             pr_ok(['reassigned' => !empty($ride['driverId']), 'db' => pr_snapshot($viewer)]);
         }
         pr_fail('Acción no válida.');
@@ -540,15 +553,89 @@ try {
         if (empty($method['enabled'])) {
             pr_fail('Ese método de pago está deshabilitado.');
         }
-        $ride['paymentStatus'] = 'paid';
-        $ride['payment'] = [
+        if (($ride['paymentStatus'] ?? '') === 'paid') {
+            pr_fail('Este servicio ya tiene el pago aprobado.');
+        }
+        $reference = trim((string) ($body['reference'] ?? ''));
+        if ($reference === '') {
+            $reference = (string) ($ride['code'] ?? '');
+        }
+        $payment = is_array($ride['payment'] ?? null) ? $ride['payment'] : [];
+        $payment = array_merge($payment, [
             'methodId' => $method['id'],
             'methodName' => $method['name'],
-            'reference' => trim((string) ($body['reference'] ?? $ride['code'])),
-            'paidAt' => gmdate('c'),
-            'recordedBy' => $viewer['id'],
-        ];
+            'reference' => $reference,
+            'submittedAt' => gmdate('c'),
+            'submittedBy' => $viewer['id'],
+        ]);
+        unset($payment['rejectionReason'], $payment['rejectedAt'], $payment['rejectedBy'], $payment['reviewComment']);
+        if ($isStaff) {
+            $ride['paymentStatus'] = 'paid';
+            $payment['status'] = 'approved';
+            $payment['paidAt'] = gmdate('c');
+            $payment['approvedAt'] = gmdate('c');
+            $payment['approvedBy'] = $viewer['id'];
+            $payment['recordedBy'] = $viewer['id'];
+            $ride['payment'] = $payment;
+            pr_save_ride($pdo, $ride);
+            if (($ride['clientId'] ?? '') !== $viewer['id']) {
+                pr_send_notification('system', (string) $ride['clientId'], 'Pago aprobado', 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue aprobado. ¡Gracias!', 'success');
+            }
+            pr_ok(['db' => pr_snapshot($viewer)]);
+        }
+        $ride['paymentStatus'] = 'review';
+        $payment['status'] = 'review';
+        $ride['payment'] = $payment;
         pr_save_ride($pdo, $ride);
+        pr_notify_payment_review($ride);
+        pr_ok(['db' => pr_snapshot($viewer)]);
+    }
+
+    if ($action === 'reviewPayment') {
+        $viewer = pr_require_user(['admin', 'support']);
+        $body = pr_body();
+        $decision = (string) ($body['decision'] ?? '');
+        if (!in_array($decision, ['approve', 'reject'], true)) {
+            pr_fail('Decisión de pago no válida.');
+        }
+        $comment = trim((string) ($body['comment'] ?? ''));
+        if ($decision === 'reject' && $comment === '') {
+            pr_fail('Escribe el motivo del rechazo para avisar al cliente.');
+        }
+        $db = pr_load_db();
+        $ride = pr_find_ride($db, (string) ($body['rideId'] ?? ''));
+        if (!$ride) {
+            pr_fail('Servicio no encontrado.', 404);
+        }
+        if (($ride['paymentStatus'] ?? '') !== 'review') {
+            pr_fail('Este pago no está en revisión.');
+        }
+        $payment = is_array($ride['payment'] ?? null) ? $ride['payment'] : [];
+        if ($decision === 'approve') {
+            $ride['paymentStatus'] = 'paid';
+            $payment['status'] = 'approved';
+            $payment['paidAt'] = gmdate('c');
+            $payment['approvedAt'] = gmdate('c');
+            $payment['approvedBy'] = $viewer['id'];
+            $payment['reviewComment'] = $comment;
+            $title = 'Pago aprobado';
+            $message = 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue aprobado' . ($comment !== '' ? ': ' . $comment : '.') . ' ¡Gracias!';
+            $kind = 'success';
+        } else {
+            $ride['paymentStatus'] = 'rejected';
+            $payment['status'] = 'rejected';
+            $payment['rejectedAt'] = gmdate('c');
+            $payment['rejectedBy'] = $viewer['id'];
+            $payment['rejectionReason'] = $comment;
+            $title = 'Pago rechazado';
+            $message = 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue rechazado: ' . $comment . '. Puedes enviar un nuevo comprobante desde la app.';
+            $kind = 'warning';
+        }
+        $ride['payment'] = $payment;
+        pr_save_ride($pdo, $ride);
+        if (!empty($ride['clientId'])) {
+            pr_send_notification('system', (string) $ride['clientId'], $title, $message, $kind);
+        }
         pr_ok(['db' => pr_snapshot($viewer)]);
     }
 
@@ -556,7 +643,7 @@ try {
         $viewer = pr_require_user(['admin', 'support']);
         $body = pr_body();
         $status = (string) ($body['status'] ?? '');
-        if (!in_array($status, ['pending', 'paid', 'refunded'], true)) {
+        if (!in_array($status, ['pending', 'review', 'paid', 'rejected', 'refunded'], true)) {
             pr_fail('Estatus de pago no válido.');
         }
         $db = pr_load_db();
@@ -565,16 +652,41 @@ try {
             pr_fail('Servicio no encontrado.', 404);
         }
         $ride['paymentStatus'] = $status;
+        if ($status === 'paid') {
+            $payment = is_array($ride['payment'] ?? null) ? $ride['payment'] : [];
+            $payment['status'] = 'approved';
+            $payment['approvedAt'] = gmdate('c');
+            $payment['approvedBy'] = $viewer['id'];
+            $ride['payment'] = $payment;
+        }
+        if ($status === 'rejected') {
+            $payment = is_array($ride['payment'] ?? null) ? $ride['payment'] : [];
+            $payment['status'] = 'rejected';
+            $payment['rejectedAt'] = gmdate('c');
+            $payment['rejectedBy'] = $viewer['id'];
+            $payment['rejectionReason'] = trim((string) ($body['comment'] ?? '')) ?: 'Pago no verificado por administración.';
+            $ride['payment'] = $payment;
+        }
         if ($status === 'paid' && empty($ride['payment'])) {
             $ride['payment'] = [
                 'methodId' => null,
                 'methodName' => 'Registrado por administración',
                 'reference' => $ride['code'],
+                'status' => 'approved',
                 'paidAt' => gmdate('c'),
+                'approvedAt' => gmdate('c'),
+                'approvedBy' => $viewer['id'],
                 'recordedBy' => $viewer['id'],
             ];
         }
         pr_save_ride($pdo, $ride);
+        if (!empty($ride['clientId']) && in_array($status, ['paid', 'rejected'], true)) {
+            $title = $status === 'paid' ? 'Pago aprobado' : 'Pago rechazado';
+            $message = $status === 'paid'
+                ? 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue aprobado.'
+                : 'El pago del servicio ' . ($ride['code'] ?? '') . ' fue rechazado: ' . ($ride['payment']['rejectionReason'] ?? '') . '.';
+            pr_send_notification('system', (string) $ride['clientId'], $title, $message, $status === 'paid' ? 'success' : 'warning');
+        }
         pr_ok(['db' => pr_snapshot($viewer)]);
     }
 

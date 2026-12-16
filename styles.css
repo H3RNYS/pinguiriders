@@ -586,6 +586,18 @@ ul {
   border-color: rgba(52, 211, 153, 0.28);
 }
 
+.badge-review {
+  color: var(--cyan);
+  background: var(--cyan-soft);
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+.badge-rejected {
+  color: var(--rose);
+  background: var(--rose-soft);
+  border-color: rgba(251, 113, 133, 0.3);
+}
+
 .badge-lime {
   color: var(--lime);
   background: var(--lime-soft);
@@ -3024,7 +3036,7 @@ table.data .cell-sub {
   color: var(--cyan);
 }
 .notification-dot.success { background: var(--lime-soft); color: var(--lime); }
-.notification-dot.warning, .notification-dot.alert { background: var(--rose-soft); color: var(--rose); }
+.notification-dot.warning, .notification-dot.alert, .notification-dot.request { background: var(--rose-soft); color: var(--rose); }
 .notification-dot svg { width: 18px; height: 18px; }
 .notification-copy { min-width: 0; flex: 1; }
 .notification-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }

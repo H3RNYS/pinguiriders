@@ -192,12 +192,13 @@ function setToken(token) {
 async function apiFetch(action, payload, token) {
   const headers = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const options = { method: payload === undefined ? 'GET' : 'POST', headers };
+  const options = { method: payload === undefined ? 'GET' : 'POST', headers, cache: 'no-store' };
   if (payload !== undefined) {
     headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(payload || {});
   }
-  const response = await fetch(`${apiBase()}?action=${encodeURIComponent(action)}`, options);
+  const cacheBuster = payload === undefined ? `&_=${Date.now()}` : '';
+  const response = await fetch(`${apiBase()}?action=${encodeURIComponent(action)}${cacheBuster}`, options);
   let data = null;
   try {
     data = await response.json();
@@ -583,8 +584,12 @@ export const Store = {
     return mutate('markRidePaid', { rideId, methodId, reference, actorId });
   },
 
-  async setPaymentStatus(rideId, status, actorId) {
-    return mutate('setPaymentStatus', { rideId, status, actorId });
+  async reviewPayment(rideId, decision, comment = '') {
+    return mutate('reviewPayment', { rideId, decision, comment });
+  },
+
+  async setPaymentStatus(rideId, status, actorId, comment = '') {
+    return mutate('setPaymentStatus', { rideId, status, actorId, comment });
   },
 
   async adminUpdateRide(rideId, patch, actorId) {

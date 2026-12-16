@@ -866,3 +866,43 @@ function pr_send_notification(string $actorId, ?string $targetUserId, string $ti
     ]);
     return ['id' => $id, 'title' => $title, 'body' => $body, 'kind' => $kind, 'target' => $targetUserId, 'createdAt' => gmdate('c')];
 }
+
+function pr_notify_new_service(array $ride, ?string $driverId): void
+{
+    if (!$driverId) {
+        return;
+    }
+    $type = ($ride['type'] ?? 'ride') === 'delivery' ? 'delivery' : 'viaje';
+    $code = (string) ($ride['code'] ?? '');
+    $pickup = trim((string) ($ride['pickup']['address'] ?? 'Origen'));
+    $dropoff = trim((string) ($ride['dropoff']['address'] ?? 'Destino'));
+    $currency = (string) ($ride['fare']['currency'] ?? 'MXN');
+    $earnings = (float) ($ride['fare']['driverEarnings'] ?? $ride['fare']['total'] ?? 0);
+    $title = 'Nueva solicitud de ' . $type;
+    $body = 'Servicio ' . $code . ': ' . mb_substr($pickup, 0, 70) . ' → ' . mb_substr($dropoff, 0, 70)
+        . '. Recibes ' . $currency . ' ' . number_format($earnings, 2) . '.';
+    pr_send_notification('system', $driverId, $title, $body, 'request');
+}
+
+function pr_notify_admins(string $title, string $body, string $kind = 'info'): void
+{
+    $db = pr_load_db();
+    foreach ($db['users'] as $user) {
+        if (($user['role'] ?? '') === 'admin' && ($user['status'] ?? '') !== 'suspended') {
+            pr_send_notification('system', (string) $user['id'], $title, $body, $kind);
+        }
+    }
+}
+
+function pr_notify_payment_review(array $ride): void
+{
+    $db = pr_load_db();
+    $client = pr_find_user($db, $ride['clientId'] ?? null);
+    $method = (string) ($ride['payment']['methodName'] ?? 'método registrado');
+    $reference = (string) ($ride['payment']['reference'] ?? '');
+    $clientName = (string) ($client['name'] ?? 'Un cliente');
+    $title = 'Pago por revisar';
+    $body = $clientName . ' envió el pago del servicio ' . ($ride['code'] ?? '') . ' con ' . $method
+        . ($reference !== '' ? ' (ref. ' . $reference . ')' : '') . '. Aprueba o rechaza el pago en Administración.';
+    pr_notify_admins($title, $body, 'alert');
+}

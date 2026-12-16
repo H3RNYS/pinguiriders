@@ -24,9 +24,12 @@ public class MainActivity extends Activity {
     static final String BASE_URL = "https://pinguiriders.totalh.net/";
     static final String PREFS = "pinguiriders";
     private static final int NOTIFICATION_PERMISSION = 41;
+    private static final int LOCATION_PERMISSION = 42;
 
     private WebView webView;
     private ProgressBar progress;
+    private String pendingGeoOrigin;
+    private GeolocationPermissions.Callback pendingGeoCallback;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -36,6 +39,7 @@ public class MainActivity extends Activity {
 
         NotificationService.ensureChannels(this);
         requestNotificationPermission();
+        if (!sessionToken().isEmpty()) requestLocationPermission();
 
         webView = findViewById(R.id.webview);
         progress = findViewById(R.id.progress);
@@ -89,7 +93,13 @@ public class MainActivity extends Activity {
 
             @Override
             public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-                callback.invoke(origin, true, false);
+                if (hasLocationPermission()) {
+                    callback.invoke(origin, true, false);
+                    return;
+                }
+                pendingGeoOrigin = origin;
+                pendingGeoCallback = callback;
+                requestLocationPermission();
             }
         });
 
@@ -108,12 +118,59 @@ public class MainActivity extends Activity {
 
     private void handleIntent(Intent intent) {
         boolean openNotifications = intent != null && intent.getBooleanExtra("open_notifications", false);
-        webView.loadUrl(openNotifications ? BASE_URL + "#/notificaciones" : BASE_URL);
+        boolean openDriverAlert = intent != null && intent.getBooleanExtra("open_driver_alert", false);
+        int dismissId = intent != null ? intent.getIntExtra("dismiss_notification_id", -1) : -1;
+        if (dismissId != -1) {
+            try {
+                android.app.NotificationManager manager = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (manager != null) manager.cancel(dismissId);
+            } catch (Exception ignored) {
+            }
+        }
+        if (openDriverAlert) {
+            String alertId = intent != null ? intent.getStringExtra("alert_notification_id") : null;
+            String url = BASE_URL + "?native_alert=1";
+            if (alertId != null && !alertId.isEmpty()) {
+                url += "&notification_id=" + Uri.encode(alertId);
+            }
+            webView.loadUrl(url + "#/conductor");
+        } else if (openNotifications) {
+            webView.loadUrl(BASE_URL + "#/notificaciones");
+        } else {
+            webView.loadUrl(BASE_URL);
+        }
     }
 
     private void requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
+        }
+    }
+
+    private boolean hasLocationPermission() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestLocationPermission() {
+        if (Build.VERSION.SDK_INT >= 23 && !hasLocationPermission()) {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+            }, LOCATION_PERMISSION);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == LOCATION_PERMISSION) {
+            boolean granted = hasLocationPermission();
+            if (pendingGeoCallback != null) {
+                pendingGeoCallback.invoke(pendingGeoOrigin, granted, false);
+                pendingGeoCallback = null;
+                pendingGeoOrigin = null;
+            }
         }
     }
 
