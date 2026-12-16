@@ -221,7 +221,7 @@ function footer(user) {
             <h4>Plataforma</h4>
             <a href="#/registro">Registro de cliente</a>
             <a href="#/registro/conductor">Alta de conductor</a>
-            <a href="https://pinguiriders.totalh.net/download/pinguiriders.apk">${icon('download', 'inline-icon')} App Android (APK)</a>
+            <a href="https://pinguiriders.totalh.net/download/pinguiriders.apk?v=103">${icon('download', 'inline-icon')} App Android (APK)</a>
             ${panel}
           </div>
           <div class="footer-col">
@@ -424,7 +424,7 @@ function viewHome(user) {
             <div class="hero-actions">
               <a class="btn btn-primary" href="${primaryHref}">${icon('navigation')} ${primaryLabel}</a>
               <a class="btn btn-secondary" href="${secondaryHref}">${icon(user?.role === 'client' ? 'package' : 'car')} ${secondaryLabel}</a>
-              <a class="btn btn-ghost" href="https://pinguiriders.totalh.net/download/pinguiriders.apk">${icon('download')} App Android</a>
+              <a class="btn btn-ghost" href="https://pinguiriders.totalh.net/download/pinguiriders.apk?v=103">${icon('download')} App Android</a>
             </div>
             <div class="hero-trust">
               <div>${icon('check')} Registro de cliente gratis</div>

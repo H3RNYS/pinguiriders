@@ -25,6 +25,7 @@ import android.widget.Toast;
 
 public class MainActivity extends Activity {
     static final String BASE_URL = "https://pinguiriders.totalh.net/";
+    static final String WEB_VERSION = "103";
     static final String PREFS = "pinguiriders";
     private static final int NOTIFICATION_PERMISSION = 41;
     private static final int LOCATION_PERMISSION = 42;
@@ -47,6 +48,11 @@ public class MainActivity extends Activity {
 
         webView = findViewById(R.id.webview);
         progress = findViewById(R.id.progress);
+
+        if (!WEB_VERSION.equals(prefs().getString("web_cache_version", ""))) {
+            webView.clearCache(true);
+            prefs().edit().putString("web_cache_version", WEB_VERSION).apply();
+        }
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -148,15 +154,15 @@ public class MainActivity extends Activity {
         }
         if (openDriverAlert) {
             String alertId = intent != null ? intent.getStringExtra("alert_notification_id") : null;
-            String url = BASE_URL + "?native_alert=1";
+            String url = BASE_URL + "?v=" + WEB_VERSION + "&native_alert=1";
             if (alertId != null && !alertId.isEmpty()) {
                 url += "&notification_id=" + Uri.encode(alertId);
             }
             webView.loadUrl(url + "#/conductor");
         } else if (openNotifications) {
-            webView.loadUrl(BASE_URL + "#/notificaciones");
+            webView.loadUrl(BASE_URL + "?v=" + WEB_VERSION + "#/notificaciones");
         } else {
-            webView.loadUrl(BASE_URL);
+            webView.loadUrl(BASE_URL + "?v=" + WEB_VERSION);
         }
     }
 
