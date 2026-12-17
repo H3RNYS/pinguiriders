@@ -25,7 +25,7 @@ import android.widget.Toast;
 
 public class MainActivity extends Activity {
     static final String BASE_URL = "https://pinguiriders.totalh.net/";
-    static final String WEB_VERSION = "104";
+    static final String WEB_VERSION = "105";
     static final String PREFS = "pinguiriders";
     private static final int NOTIFICATION_PERMISSION = 41;
     private static final int LOCATION_PERMISSION = 42;

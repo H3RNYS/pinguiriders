@@ -6,8 +6,10 @@ const ADMIN_PASSWORD_HASH = 'a10cd6c1bbb7ba8cdc5191dda5ae308f78255e12866850366e9
 const ADMIN_PASSWORD_FALLBACK = 'fallback_71fbeb06466059db';
 
 export const DEFAULT_PRICING = {
-  currency: 'MXN',
-  locale: 'es-MX',
+  currency: 'USD',
+  locale: 'es-VE',
+  exchangeCurrency: 'VES',
+  exchangeRate: 0,
   baseFare: 35,
   perKm: 9.5,
   perMin: 2.2,
@@ -99,6 +101,8 @@ export function computeQuote(pricing, type, distanceKm, durationMin) {
   const total = round2(subtotal + serviceFee);
   return {
     currency: p.currency,
+    exchangeCurrency: p.exchangeCurrency || 'VES',
+    exchangeRate: Number(p.exchangeRate) || 0,
     type: isDelivery ? 'delivery' : 'ride',
     base: round2(base),
     distanceKm: round2(distance),
@@ -115,18 +119,28 @@ export function computeQuote(pricing, type, distanceKm, durationMin) {
   };
 }
 
-export function formatMoney(value, currency = 'MXN', locale = 'es-MX') {
+const CURRENCY_SYMBOLS = {
+  USD: '$',
+  MXN: '$',
+  COP: '$',
+  VES: 'Bs',
+  EUR: '€'
+};
+
+export function currencySymbol(currency = 'USD') {
+  const code = String(currency || 'USD').toUpperCase();
+  return CURRENCY_SYMBOLS[code] || code;
+}
+
+export function formatMoney(value, currency = 'USD') {
   const amount = Number(value) || 0;
-  try {
-    return new Intl.NumberFormat(locale, {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 2
-    }).format(amount);
-  } catch {
-    return `$${amount.toFixed(2)}`;
-  }
+  const code = String(currency || 'USD').toUpperCase();
+  const symbol = currencySymbol(code);
+  const number = amount.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  return code === 'VES' ? `${symbol} ${number}` : `${symbol}${number}`;
 }
 
 export function formatKm(value) {

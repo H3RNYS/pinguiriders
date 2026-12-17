@@ -4,6 +4,7 @@ import {
   RIDE_STATUS,
   DEFAULT_PRICING,
   formatMoney,
+  currencySymbol,
   formatKm,
   formatMinutes,
   formatDate,
@@ -73,7 +74,34 @@ function pricing() {
 
 function money(value, currency) {
   const p = pricing();
-  return formatMoney(value, currency || p.currency || 'MXN', p.locale || 'es-MX');
+  return formatMoney(value, currency || p.currency || 'USD', p.locale || 'es-VE');
+}
+
+function secondaryMoney(value, fare) {
+  const p = pricing();
+  const base = String(fare?.currency || p.currency || 'USD').toUpperCase();
+  const secondary = String(fare?.exchangeCurrency || p.exchangeCurrency || 'VES').toUpperCase();
+  const rate = fare ? Number(fare.exchangeRate) || 0 : Number(p.exchangeRate) || 0;
+  if (!(rate > 0) || base === secondary) return '';
+  return formatMoney((Number(value) || 0) * rate, secondary);
+}
+
+function dualMoney(value, fare) {
+  const main = money(value, fare?.currency);
+  const alt = secondaryMoney(value, fare);
+  return alt ? `${main} <span class="tiny muted" style="display:inline-block;margin-left:4px">≈ ${alt}</span>` : main;
+}
+
+function currencyOptions(current) {
+  const selected = String(current || 'USD').toUpperCase();
+  const options = [
+    ['USD', 'USD · Dólar ($)'],
+    ['VES', 'VES · Bolívar (Bs)'],
+    ['MXN', 'MXN · Peso mexicano ($)'],
+    ['COP', 'COP · Peso colombiano ($)'],
+    ['EUR', 'EUR · Euro (€)']
+  ];
+  return options.map(([value, label]) => `<option value="${value}" ${selected === value ? 'selected' : ''}>${label}</option>`).join('');
 }
 
 function roleHome(user) {
@@ -221,7 +249,7 @@ function footer(user) {
             <h4>Plataforma</h4>
             <a href="#/registro">Registro de cliente</a>
             <a href="#/registro/conductor">Alta de conductor</a>
-            <a href="https://pinguiriders.totalh.net/download/pinguiriders.apk?v=104">${icon('download', 'inline-icon')} App Android (APK)</a>
+            <a href="https://pinguiriders.totalh.net/download/pinguiriders.apk?v=105">${icon('download', 'inline-icon')} App Android (APK)</a>
             ${panel}
           </div>
           <div class="footer-col">
@@ -424,7 +452,7 @@ function viewHome(user) {
             <div class="hero-actions">
               <a class="btn btn-primary" href="${primaryHref}">${icon('navigation')} ${primaryLabel}</a>
               <a class="btn btn-secondary" href="${secondaryHref}">${icon(user?.role === 'client' ? 'package' : 'car')} ${secondaryLabel}</a>
-              <a class="btn btn-ghost" href="https://pinguiriders.totalh.net/download/pinguiriders.apk?v=104">${icon('download')} App Android</a>
+              <a class="btn btn-ghost" href="https://pinguiriders.totalh.net/download/pinguiriders.apk?v=105">${icon('download')} App Android</a>
             </div>
             <div class="hero-trust">
               <div>${icon('check')} Registro de cliente gratis</div>
@@ -743,7 +771,8 @@ function fareBreakdownHtml(fare, type = 'ride', options = {}) {
     ${type !== 'delivery' ? `<div class="fare-line"><span>Tiempo (${formatMinutes(fare.durationMin || 0)})</span><span>${money(fare.time, currency)}</span></div>` : ''}
     <div class="fare-line"><span>Servicio de plataforma (${Number(fare.serviceFeePct) || 0}%)</span><span>${money(fare.serviceFee, currency)}</span></div>
     ${fare.minimumApplied ? `<div class="fare-line"><span>Tarifa mínima aplicada</span><span>${money(fare.minimumFare, currency)}</span></div>` : ''}
-    <div class="fare-line total"><span>${options.driver ? 'Recibes' : 'Total'}</span><span>${money(options.driver ? fare.driverEarnings : fare.total, currency)}</span></div>`;
+    <div class="fare-line total"><span>${options.driver ? 'Recibes' : 'Total'}</span><span>${money(options.driver ? fare.driverEarnings : fare.total, currency)}</span></div>
+    ${secondaryMoney(options.driver ? fare.driverEarnings : fare.total, fare) ? `<div class="fare-line" style="border-top:0;padding-top:2px"><span class="tiny muted">Equivalente en ${String(fare.exchangeCurrency || pricing().exchangeCurrency || 'VES').toUpperCase() === 'VES' ? 'bolívares' : String(fare.exchangeCurrency || '').toUpperCase()}</span><span>${secondaryMoney(options.driver ? fare.driverEarnings : fare.total, fare)}</span></div>` : ''}`;
 }
 
 function routePointsHtml(ride) {
@@ -837,7 +866,7 @@ function renderActiveRideCard(ride, viewer) {
       <div class="fare-box">
         <h4>Ganancia del servicio</h4>
         ${fareBreakdownHtml(ride.fare, ride.type, { driver: true })}
-        <p class="hint" style="margin-top:8px">El cliente paga ${money(ride.fare?.total, ride.fare?.currency)}. La comisión de plataforma ya está incluida.</p>
+        <p class="hint" style="margin-top:8px">El cliente paga ${dualMoney(ride.fare?.total, ride.fare)}. La comisión de plataforma ya está incluida.</p>
       </div>
       ${clientChipHtml(ride.client)}
       <div class="card-soft" style="padding:14px">
@@ -898,7 +927,7 @@ function clientRidesTable(rides) {
           <td><span class="cell-strong" style="font-weight:600">${esc(truncate(ride.pickup?.address, 32))}</span><span class="cell-sub">→ ${esc(truncate(ride.dropoff?.address, 32))}</span></td>
           <td>${formatDate(ride.createdAt, false)}</td>
           <td>${statusBadge(ride.status)}</td>
-          <td>${money(ride.fare?.total, ride.fare?.currency)}</td>
+          <td>${dualMoney(ride.fare?.total, ride.fare)}</td>
           <td><div class="table-actions"><button type="button" class="btn btn-sm btn-secondary" data-action="ride-detail" data-id="${esc(ride.id)}" data-viewer="client">Ver</button></div></td>
         </tr>`
       )
@@ -995,13 +1024,13 @@ function viewClientPayments(user) {
       ${dashHead('Panel de cliente', 'Pagos', 'Paga directamente al conductor de tu servicio y consulta tu historial.')}
       ${panelTabs(user, 'pagos')}
       <div class="notice info" style="margin-bottom:18px">${icon('wallet')}<div><strong>Los pagos son directos al conductor.</strong><br>Elige uno de los métodos registrados por tu conductor; el pago se registra al instante sin revisión de administración.</div></div>
-      ${due ? `<div class="notice warn" style="margin-bottom:18px">${icon('wallet')}<div><strong>Servicio ${esc(due.code)} con pago pendiente.</strong> Total ${money(due.fare?.total, due.fare?.currency)}${due.driver ? ` · Conductor: ${esc(due.driver.name)}` : ''}. ${methods.length ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(due.id)}">Pagar al conductor</button>` : ''}</div></div>` : ''}
-      ${pendingRides.length > 1 ? `<div class="panel"><div class="panel-head"><div><h3>Servicios por pagar</h3><p>Servicios con conductor asignado que aún no registran pago.</p></div></div><div class="panel-body flush"><div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Conductor</th><th>Estado</th><th>Total</th><th></th></tr></thead><tbody>${pendingRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.driver?.name || 'Sin asignar')}</td><td>${paymentBadge(ride.paymentStatus)}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td><td><div class="table-actions">${ride.driver?.paymentMethods?.length ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(ride.id)}">Pagar</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div></div></div>` : ''}
+      ${due ? `<div class="notice warn" style="margin-bottom:18px">${icon('wallet')}<div><strong>Servicio ${esc(due.code)} con pago pendiente.</strong> Total ${dualMoney(due.fare?.total, due.fare)}${due.driver ? ` · Conductor: ${esc(due.driver.name)}` : ''}. ${methods.length ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(due.id)}">Pagar al conductor</button>` : ''}</div></div>` : ''}
+      ${pendingRides.length > 1 ? `<div class="panel"><div class="panel-head"><div><h3>Servicios por pagar</h3><p>Servicios con conductor asignado que aún no registran pago.</p></div></div><div class="panel-body flush"><div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Conductor</th><th>Estado</th><th>Total</th><th></th></tr></thead><tbody>${pendingRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.driver?.name || 'Sin asignar')}</td><td>${paymentBadge(ride.paymentStatus)}</td><td>${dualMoney(ride.fare?.total, ride.fare)}</td><td><div class="table-actions">${ride.driver?.paymentMethods?.length ? `<button type="button" class="btn btn-sm btn-primary" data-action="open-payment" data-id="${esc(ride.id)}">Pagar</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div></div></div>` : ''}
       <div class="panel"><div class="panel-head"><div><h3>Métodos del conductor</h3><p>${due?.driver ? `Datos de ${esc(due.driver.name)} para recibir tu pago.` : 'Se muestran cuando tienes un conductor asignado con pago pendiente.'}</p></div></div><div class="panel-body">
         ${due?.driver ? paymentMethodsCards(methods) : emptyState('Sin método por mostrar', 'Cuando tengas un servicio asignado verás aquí los métodos de tu conductor.', 'wallet')}
       </div></div>
       <div class="panel"><div class="panel-head"><div><h3>Pagos registrados</h3><p>Historial de servicios pagados directamente al conductor.</p></div></div><div class="panel-body flush">
-        ${paidRides.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Conductor</th><th>Método</th><th>Referencia</th><th>Fecha</th><th>Total</th></tr></thead><tbody>${paidRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.payment?.driverName || ride.driver?.name || '—')}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${formatDate(ride.payment?.paidAt || ride.payment?.submittedAt || ride.completedAt)}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Sin pagos registrados', 'Cuando pagues un servicio aparecerá en este historial.', 'wallet')}
+        ${paidRides.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Conductor</th><th>Método</th><th>Referencia</th><th>Fecha</th><th>Total</th></tr></thead><tbody>${paidRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.payment?.driverName || ride.driver?.name || '—')}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${formatDate(ride.payment?.paidAt || ride.payment?.submittedAt || ride.completedAt)}</td><td>${dualMoney(ride.fare?.total, ride.fare)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Sin pagos registrados', 'Cuando pagues un servicio aparecerá en este historial.', 'wallet')}
       </div></div>
     </div></section>`
   };
@@ -1425,7 +1454,7 @@ function driverRidesTable(rides) {
           <td><span class="cell-strong" style="font-weight:600">${esc(truncate(ride.pickup?.address, 28))}</span><span class="cell-sub">→ ${esc(truncate(ride.dropoff?.address, 28))}</span></td>
           <td>${formatDate(ride.createdAt, false)}</td>
           <td>${statusBadge(ride.status)}</td>
-          <td>${money(ride.fare?.driverEarnings, ride.fare?.currency)}</td>
+          <td>${dualMoney(ride.fare?.driverEarnings, ride.fare)}</td>
           <td><div class="table-actions"><button type="button" class="btn btn-sm btn-secondary" data-action="ride-detail" data-id="${esc(ride.id)}" data-viewer="driver">Ver</button></div></td>
         </tr>`
       )
@@ -1567,9 +1596,9 @@ function viewDriverPayments(user) {
         </div>
       </div>
       <div class="panel"><div class="panel-head"><div><h3>Pagos recibidos</h3><p>Servicios que los clientes ya pagaron directamente.</p></div><span class="badge ${paidRides.length ? 'badge-paid' : ''}">${paidRides.length} pagados</span></div><div class="panel-body flush">
-        ${paidRides.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Cliente</th><th>Método</th><th>Referencia</th><th>Fecha</th><th>Total</th></tr></thead><tbody>${paidRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.client?.name || 'Cliente')}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${formatDate(ride.payment?.paidAt || ride.payment?.submittedAt)}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Aún sin pagos recibidos', 'Cuando un cliente registre su pago aparecerá aquí.', 'wallet')}
+        ${paidRides.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Cliente</th><th>Método</th><th>Referencia</th><th>Fecha</th><th>Total</th></tr></thead><tbody>${paidRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.client?.name || 'Cliente')}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${formatDate(ride.payment?.paidAt || ride.payment?.submittedAt)}</td><td>${dualMoney(ride.fare?.total, ride.fare)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Aún sin pagos recibidos', 'Cuando un cliente registre su pago aparecerá aquí.', 'wallet')}
       </div></div>
-      ${pendingRides.length ? `<div class="panel"><div class="panel-head"><div><h3>Pagos pendientes</h3><p>Servicios activos o completados que aún no registran pago.</p></div></div><div class="panel-body flush"><div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Cliente</th><th>Estado</th><th>Total</th></tr></thead><tbody>${pendingRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}</td><td>${esc(ride.client?.name || 'Cliente')}</td><td>${paymentBadge(ride.paymentStatus)}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td></tr>`).join('')}</tbody></table></div></div></div>` : ''}
+      ${pendingRides.length ? `<div class="panel"><div class="panel-head"><div><h3>Pagos pendientes</h3><p>Servicios activos o completados que aún no registran pago.</p></div></div><div class="panel-body flush"><div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Cliente</th><th>Estado</th><th>Total</th></tr></thead><tbody>${pendingRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}</td><td>${esc(ride.client?.name || 'Cliente')}</td><td>${paymentBadge(ride.paymentStatus)}</td><td>${dualMoney(ride.fare?.total, ride.fare)}</td></tr>`).join('')}</tbody></table></div></div></div>` : ''}
     </div></section>`
   };
 }
@@ -1731,7 +1760,7 @@ function adminRidesTable(rides, context = 'list') {
           <td>${ride.driver ? `${esc(ride.driver.name)}${compact ? '' : `<span class="cell-sub">${esc(ride.driver.vehicle?.plate || '')}</span>`}` : '<span class="badge badge-search">Sin asignar</span>'}</td>
           ${compact ? '' : `<td>${typeBadge(ride.type)}</td>`}
           <td>${statusBadge(ride.status)}</td>
-          <td>${money(ride.fare?.total, ride.fare?.currency)}</td>
+          <td>${dualMoney(ride.fare?.total, ride.fare)}</td>
           ${compact ? '' : `<td>${paymentBadge(ride.paymentStatus)}</td><td>${formatDate(ride.createdAt, false)}</td>`}
           <td><div class="table-actions"><button type="button" class="btn btn-sm btn-secondary" data-action="ride-detail" data-id="${esc(ride.id)}" data-viewer="admin">${compact ? 'Ver' : 'Detalle'}</button></div></td>
         </tr>`
@@ -1882,7 +1911,7 @@ function viewAdminPanel(user, section, base) {
     body = `<div class="notice info" style="margin-bottom:18px">${icon('wallet')}<div><strong>Pagos directos a conductores.</strong><br>Los clientes pagan directamente con los métodos que registra su conductor. No existe aprobación ni rechazo de administración.</div></div>
       ${pendingRides.length ? `<div class="notice warn" style="margin-bottom:18px">${icon('clock')}<span>${pendingRides.length} servicio${pendingRides.length === 1 ? '' : 's'} asignado${pendingRides.length === 1 ? '' : 's'} aún sin pago registrado.</span></div>` : ''}
       <div class="panel"><div class="panel-head"><div><h3>Pagos registrados</h3><p>Pagos directos confirmados por los clientes.</p></div><span class="badge ${paidRides.length ? 'badge-paid' : ''}">${paidRides.length} pagados</span></div><div class="panel-body flush">
-        ${paidRides.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Cliente</th><th>Conductor</th><th>Método</th><th>Referencia</th><th>Fecha</th><th>Total</th></tr></thead><tbody>${paidRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.client?.name || 'Cliente')}</td><td>${esc(ride.payment?.driverName || ride.driver?.name || '—')}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${formatDate(ride.payment?.paidAt || ride.payment?.submittedAt)}</td><td>${money(ride.fare?.total, ride.fare?.currency)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Sin pagos registrados', 'Los pagos directos de clientes a conductores aparecerán aquí.', 'wallet')}
+        ${paidRides.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Servicio</th><th>Cliente</th><th>Conductor</th><th>Método</th><th>Referencia</th><th>Fecha</th><th>Total</th></tr></thead><tbody>${paidRides.map((ride) => `<tr><td class="cell-strong">${esc(ride.code)}<span class="cell-sub">${esc(typeLabel(ride.type))}</span></td><td>${esc(ride.client?.name || 'Cliente')}</td><td>${esc(ride.payment?.driverName || ride.driver?.name || '—')}</td><td>${esc(ride.payment?.methodName || '—')}</td><td>${esc(ride.payment?.reference || '—')}</td><td>${formatDate(ride.payment?.paidAt || ride.payment?.submittedAt)}</td><td>${dualMoney(ride.fare?.total, ride.fare)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('Sin pagos registrados', 'Los pagos directos de clientes a conductores aparecerán aquí.', 'wallet')}
       </div></div>
       <div class="panel"><div class="panel-head"><div><h3>Métodos de pago de conductores</h3><p>Cada conductor agrega y administra sus propios métodos desde su panel.</p></div></div><div class="panel-body flush">
         ${drivers.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Conductor</th><th>Métodos activos</th><th>Detalle</th></tr></thead><tbody>${drivers.map((driver) => {
@@ -1895,29 +1924,37 @@ function viewAdminPanel(user, section, base) {
 
   if (section === 'tarifas') {
     const p = pricing();
+    const baseCurrency = String(p.currency || 'USD').toUpperCase();
+    const baseSymbol = currencySymbol(baseCurrency);
+    const exchangeCurrency = String(p.exchangeCurrency || 'VES').toUpperCase();
     body = `<div class="grid-2" style="align-items:start">
       <div class="panel" style="margin:0"><div class="panel-head"><div><h3>Ajustes de tarifa</h3><p>Los cambios aplican a nuevas solicitudes y a la estimación del formulario.</p></div></div><div class="panel-body">
         <form data-form="pricing">
-          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin-bottom:12px">Viajes</h4>
+          <input type="hidden" name="locale" value="${esc(p.locale || 'es-VE')}" />
+          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin-bottom:12px">Viajes (${esc(baseSymbol)})</h4>
           <div class="form-grid">
-            <div class="field"><label>Tarifa base</label><input class="input pricing-input" name="baseFare" type="number" min="0" step="0.5" value="${Number(p.baseFare)}" required /></div>
-            <div class="field"><label>Precio por km</label><input class="input pricing-input" name="perKm" type="number" min="0" step="0.5" value="${Number(p.perKm)}" required /></div>
-            <div class="field"><label>Precio por minuto</label><input class="input pricing-input" name="perMin" type="number" min="0" step="0.1" value="${Number(p.perMin)}" required /></div>
-            <div class="field"><label>Tarifa mínima</label><input class="input pricing-input" name="minFare" type="number" min="0" step="1" value="${Number(p.minFare)}" required /></div>
+            <div class="field"><label>Tarifa base (${esc(baseSymbol)})</label><input class="input pricing-input" name="baseFare" type="number" min="0" step="0.01" value="${Number(p.baseFare).toFixed(2)}" required /></div>
+            <div class="field"><label>Precio por km (${esc(baseSymbol)})</label><input class="input pricing-input" name="perKm" type="number" min="0" step="0.01" value="${Number(p.perKm).toFixed(2)}" required /></div>
+            <div class="field"><label>Precio por minuto (${esc(baseSymbol)})</label><input class="input pricing-input" name="perMin" type="number" min="0" step="0.01" value="${Number(p.perMin).toFixed(2)}" required /></div>
+            <div class="field"><label>Tarifa mínima (${esc(baseSymbol)})</label><input class="input pricing-input" name="minFare" type="number" min="0" step="0.01" value="${Number(p.minFare).toFixed(2)}" required /></div>
           </div>
-          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin:20px 0 12px">Delivery</h4>
+          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin:20px 0 12px">Delivery (${esc(baseSymbol)})</h4>
           <div class="form-grid">
-            <div class="field"><label>Base de entrega</label><input class="input pricing-input" name="deliveryBase" type="number" min="0" step="0.5" value="${Number(p.deliveryBase)}" required /></div>
-            <div class="field"><label>Precio por km</label><input class="input pricing-input" name="deliveryPerKm" type="number" min="0" step="0.5" value="${Number(p.deliveryPerKm)}" required /></div>
-            <div class="field"><label>Entrega mínima</label><input class="input pricing-input" name="deliveryMin" type="number" min="0" step="1" value="${Number(p.deliveryMin)}" required /></div>
-            <div class="field"><label>Comisión de plataforma (%)</label><input class="input pricing-input" name="serviceFeePct" type="number" min="0" max="100" step="0.5" value="${Number(p.serviceFeePct)}" required /></div>
+            <div class="field"><label>Base de entrega (${esc(baseSymbol)})</label><input class="input pricing-input" name="deliveryBase" type="number" min="0" step="0.01" value="${Number(p.deliveryBase).toFixed(2)}" required /></div>
+            <div class="field"><label>Precio por km (${esc(baseSymbol)})</label><input class="input pricing-input" name="deliveryPerKm" type="number" min="0" step="0.01" value="${Number(p.deliveryPerKm).toFixed(2)}" required /></div>
+            <div class="field"><label>Entrega mínima (${esc(baseSymbol)})</label><input class="input pricing-input" name="deliveryMin" type="number" min="0" step="0.01" value="${Number(p.deliveryMin).toFixed(2)}" required /></div>
+            <div class="field"><label>Comisión de plataforma (%)</label><input class="input pricing-input" name="serviceFeePct" type="number" min="0" max="100" step="0.01" value="${Number(p.serviceFeePct).toFixed(2)}" required /></div>
           </div>
-          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin:20px 0 12px">Cálculo y moneda</h4>
+          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin:20px 0 12px">Moneda y tasa de cambio</h4>
+          <div class="form-grid">
+            <div class="field"><label>Moneda principal</label><select class="select pricing-input" name="currency">${currencyOptions(baseCurrency)}</select></div>
+            <div class="field"><label>Moneda de conversión</label><select class="select pricing-input" name="exchangeCurrency"><option value="VES" ${exchangeCurrency === 'VES' ? 'selected' : ''}>VES · Bolívares (Bs)</option><option value="USD" ${exchangeCurrency === 'USD' ? 'selected' : ''}>USD · Dólares ($)</option></select></div>
+            <div class="field span-2"><label>Tasa de cambio (${exchangeCurrency === 'VES' ? 'Bs' : currencySymbol(exchangeCurrency)} por 1 ${esc(baseCurrency)})</label><input class="input pricing-input" name="exchangeRate" type="number" min="0" step="0.01" value="${Number(p.exchangeRate || 0).toFixed(2)}" placeholder="Ej. 20.00" required /><span class="hint">Tasa global que administración aplica a todas las tarifas para mostrar el costo en bolívares. Escribe decimales, por ejemplo 20.00.</span></div>
+          </div>
+          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin:20px 0 12px">Cálculo</h4>
           <div class="form-grid">
             <div class="field"><label>Velocidad promedio (km/h)</label><input class="input pricing-input" name="avgSpeedKmh" type="number" min="1" step="1" value="${Number(p.avgSpeedKmh)}" required /></div>
-            <div class="field"><label>Factor de ruta (respaldo)</label><input class="input pricing-input" name="roadFactor" type="number" min="1" step="0.01" value="${Number(p.roadFactor)}" required /></div>
-            <div class="field"><label>Moneda (ISO)</label><input class="input pricing-input" name="currency" maxlength="3" value="${esc(p.currency)}" required /></div>
-            <div class="field"><label>Locale</label><input class="input pricing-input" name="locale" value="${esc(p.locale || 'es-MX')}" required /></div>
+            <div class="field"><label>Factor de ruta (respaldo)</label><input class="input pricing-input" name="roadFactor" type="number" min="1" step="0.01" value="${Number(p.roadFactor).toFixed(2)}" required /></div>
           </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">${icon('check')} Guardar tarifas</button></div>
         </form>
@@ -1925,7 +1962,7 @@ function viewAdminPanel(user, section, base) {
       <div class="panel" style="margin:0"><div class="panel-head"><div><h3>Vista previa</h3><p>Ejemplos calculados con los valores del formulario.</p></div></div><div class="panel-body">
         <div class="preview-box"><span>Viaje de 8 km · 22 min</span><strong data-role="preview-ride">—</strong><span data-role="preview-ride-detail">—</span></div>
         <div class="preview-box" style="margin-top:12px;background:var(--lime-soft);border-color:rgba(163,230,53,.24)"><span>Delivery de 6 km</span><strong data-role="preview-delivery">—</strong><span data-role="preview-delivery-detail">—</span></div>
-        <div class="notice" style="margin-top:16px">${icon('info')}<span>La tarifa final se congela al crear la solicitud. Si ajustas precios, los servicios existentes conservan su costo. Administración también puede editar el total de un servicio desde su detalle.</span></div>
+        <div class="notice" style="margin-top:16px">${icon('info')}<span>La tarifa final se congela al crear la solicitud, incluyendo la tasa de cambio vigente. Si ajustas precios o la tasa, los servicios existentes conservan su costo.</span></div>
       </div></div>
     </div>`;
     mount = () => updatePricingPreview();
@@ -2195,7 +2232,7 @@ function openPaymentModal(rideId) {
   if (ride.paymentStatus === 'paid') {
     openModal({
       title: `Pago registrado · ${ride.code}`,
-      subtitle: `${typeLabel(ride.type)} · ${money(ride.fare?.total, ride.fare?.currency)}`,
+      subtitle: `${typeLabel(ride.type)} · ${dualMoney(ride.fare?.total, ride.fare)}`,
       body: `<div class="notice success">${icon('check')}<div><strong>Este servicio ya está pagado.</strong><br>Método: ${esc(ride.payment?.methodName || '—')} · Referencia: ${esc(ride.payment?.reference || '—')}</div></div>`,
       footer: '<button type="button" class="btn btn-secondary" data-close-modal>Cerrar</button>'
     });
@@ -2219,7 +2256,7 @@ function openPaymentModal(rideId) {
   }
   const body = `<form data-form="pay-ride">
     <input type="hidden" name="rideId" value="${esc(ride.id)}" />
-    <div class="notice info" style="margin-bottom:16px">${icon('wallet')}<div><strong>Pago directo a ${esc(ride.driver.name)}</strong><br>Total a pagar: ${money(ride.fare?.total, ride.fare?.currency)}. Elige uno de sus métodos y registra la referencia. El pago queda registrado al instante.</div></div>
+    <div class="notice info" style="margin-bottom:16px">${icon('wallet')}<div><strong>Pago directo a ${esc(ride.driver.name)}</strong><br>Total a pagar: ${dualMoney(ride.fare?.total, ride.fare)}. Elige uno de sus métodos y registra la referencia. El pago queda registrado al instante.</div></div>
     <div class="method-list">${methods
       .map(
         (method, index) => `<label class="method-option"><input type="radio" name="methodId" value="${esc(method.id)}" ${index === 0 ? 'checked' : ''} required /><span><strong>${esc(method.name)}</strong><span>${esc(method.instructions || 'Método de pago del conductor')}</span>${method.bank ? `<span>Banco: ${esc(method.bank)}</span>` : ''}${method.accountHolder ? `<span>Titular: ${esc(method.accountHolder)}</span>` : ''}${method.accountNumber ? `<span>Cuenta: ${esc(method.accountNumber)}</span>` : ''}${method.link ? `<span>Link: ${esc(method.link)}</span>` : ''}</span></label>`
@@ -2230,7 +2267,7 @@ function openPaymentModal(rideId) {
   </form>`;
   openModal({
     title: `Pagar servicio ${ride.code}`,
-    subtitle: `${typeLabel(ride.type)} · ${money(ride.fare?.total, ride.fare?.currency)}`,
+    subtitle: `${typeLabel(ride.type)} · ${dualMoney(ride.fare?.total, ride.fare)}`,
     body,
     footer: '<button type="button" class="btn btn-secondary" data-close-modal>Cancelar</button>'
   });
@@ -2307,11 +2344,12 @@ function openDriverPaymentMethodModal(method = null) {
 
 function readPricingForm(form) {
   const values = {};
-  for (const key of ['baseFare', 'perKm', 'perMin', 'minFare', 'serviceFeePct', 'deliveryBase', 'deliveryPerKm', 'deliveryMin', 'avgSpeedKmh', 'roadFactor']) {
+  for (const key of ['baseFare', 'perKm', 'perMin', 'minFare', 'serviceFeePct', 'deliveryBase', 'deliveryPerKm', 'deliveryMin', 'avgSpeedKmh', 'roadFactor', 'exchangeRate']) {
     values[key] = Number(form.elements[key]?.value) || 0;
   }
-  values.currency = String(form.elements.currency?.value || 'MXN').trim().toUpperCase();
-  values.locale = String(form.elements.locale?.value || 'es-MX').trim();
+  values.currency = String(form.elements.currency?.value || 'USD').trim().toUpperCase();
+  values.exchangeCurrency = String(form.elements.exchangeCurrency?.value || 'VES').trim().toUpperCase();
+  values.locale = String(form.elements.locale?.value || 'es-VE').trim();
   return values;
 }
 
@@ -2325,10 +2363,10 @@ function updatePricingPreview() {
   const rideDetail = document.querySelector('[data-role="preview-ride-detail"]');
   const deliveryTotal = document.querySelector('[data-role="preview-delivery"]');
   const deliveryDetail = document.querySelector('[data-role="preview-delivery-detail"]');
-  if (rideTotal) rideTotal.textContent = formatMoney(ride.total, p.currency, p.locale);
-  if (rideDetail) rideDetail.textContent = `Base ${formatMoney(ride.base, p.currency, p.locale)} + ${formatKm(8)} + ${formatMinutes(22)} · comisión ${formatMoney(ride.serviceFee, p.currency, p.locale)}`;
-  if (deliveryTotal) deliveryTotal.textContent = formatMoney(delivery.total, p.currency, p.locale);
-  if (deliveryDetail) deliveryDetail.textContent = `Base ${formatMoney(delivery.base, p.currency, p.locale)} + ${formatKm(6)} · comisión ${formatMoney(delivery.serviceFee, p.currency, p.locale)}`;
+  if (rideTotal) rideTotal.innerHTML = dualMoney(ride.total, ride);
+  if (rideDetail) rideDetail.textContent = `Base ${formatMoney(ride.base, ride.currency)} + ${formatKm(8)} + ${formatMinutes(22)} · comisión ${formatMoney(ride.serviceFee, ride.currency)}`;
+  if (deliveryTotal) deliveryTotal.innerHTML = dualMoney(delivery.total, delivery);
+  if (deliveryDetail) deliveryDetail.textContent = `Base ${formatMoney(delivery.base, delivery.currency)} + ${formatKm(6)} · comisión ${formatMoney(delivery.serviceFee, delivery.currency)}`;
 }
 
 function filterRideRows() {

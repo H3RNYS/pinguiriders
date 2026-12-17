@@ -827,7 +827,7 @@ try {
         $body = pr_body();
         $db = pr_load_db();
         $pricing = $db['settings']['pricing'] ?? pr_default_settings()['pricing'];
-        $keys = ['baseFare', 'perKm', 'perMin', 'minFare', 'serviceFeePct', 'deliveryBase', 'deliveryPerKm', 'deliveryMin', 'avgSpeedKmh', 'roadFactor'];
+        $keys = ['baseFare', 'perKm', 'perMin', 'minFare', 'serviceFeePct', 'deliveryBase', 'deliveryPerKm', 'deliveryMin', 'avgSpeedKmh', 'roadFactor', 'exchangeRate'];
         foreach ($keys as $key) {
             if (array_key_exists($key, $body)) {
                 $value = (float) $body[$key];
@@ -837,11 +837,14 @@ try {
                 if ($key === 'serviceFeePct' && $value > 100) {
                     pr_fail('El porcentaje de servicio no puede pasar de 100.');
                 }
-                $pricing[$key] = $value;
+                $pricing[$key] = pr_round2($value);
             }
         }
         if (!empty($body['currency'])) {
             $pricing['currency'] = mb_strtoupper(mb_substr(trim((string) $body['currency']), 0, 3));
+        }
+        if (!empty($body['exchangeCurrency'])) {
+            $pricing['exchangeCurrency'] = mb_strtoupper(mb_substr(trim((string) $body['exchangeCurrency']), 0, 3));
         }
         if (!empty($body['locale'])) {
             $pricing['locale'] = trim((string) $body['locale']);

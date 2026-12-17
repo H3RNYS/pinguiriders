@@ -118,8 +118,10 @@ function pr_default_settings(): array
 {
     return [
         'pricing' => [
-            'currency' => 'MXN',
-            'locale' => 'es-MX',
+            'currency' => 'USD',
+            'locale' => 'es-VE',
+            'exchangeCurrency' => 'VES',
+            'exchangeRate' => 0.0,
             'baseFare' => 35,
             'perKm' => 9.5,
             'perMin' => 2.2,
@@ -407,6 +409,8 @@ function pr_compute_quote(array $pricing, string $type, $distanceKm, $durationMi
     $total = pr_round2($subtotal + $serviceFee);
     return [
         'currency' => $p['currency'],
+        'exchangeCurrency' => $p['exchangeCurrency'] ?? 'VES',
+        'exchangeRate' => (float) ($p['exchangeRate'] ?? 0),
         'type' => $isDelivery ? 'delivery' : 'ride',
         'base' => pr_round2($base),
         'distanceKm' => pr_round2($distance),
