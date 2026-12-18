@@ -42,6 +42,17 @@
             android:textColor="@color/brand_white"
             android:textSize="18sp" />
 
+        <TextView
+            android:id="@+id/alert_client"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center"
+            android:textColor="@color/brand_cyan"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/alert_action"
             android:layout_width="match_parent"
@@ -52,5 +63,17 @@
             android:textColor="@color/brand_navy"
             android:textSize="18sp"
             android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/alert_call"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="12dp"
+            android:backgroundTint="@color/brand_cyan"
+            android:text="@string/request_alert_call"
+            android:textColor="@color/brand_navy"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
 </ScrollView>

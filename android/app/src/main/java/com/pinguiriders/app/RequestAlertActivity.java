@@ -5,6 +5,7 @@ import android.app.KeyguardManager;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -14,6 +15,9 @@ import android.widget.TextView;
 
 public class RequestAlertActivity extends Activity {
     private String notificationId = "";
+    private String rideId = "";
+    private String clientName = "";
+    private String clientPhone = "";
     private int dismissNotificationId = -1;
 
     @Override
@@ -47,20 +51,50 @@ public class RequestAlertActivity extends Activity {
         String body = intent != null ? intent.getStringExtra("body") : null;
         notificationId = intent != null && intent.getStringExtra("notification_id") != null
                 ? intent.getStringExtra("notification_id") : "";
+        rideId = intent != null && intent.getStringExtra("ride_id") != null
+                ? intent.getStringExtra("ride_id") : "";
+        clientName = intent != null && intent.getStringExtra("client_name") != null
+                ? intent.getStringExtra("client_name") : "";
+        clientPhone = intent != null && intent.getStringExtra("client_phone") != null
+                ? intent.getStringExtra("client_phone") : "";
         dismissNotificationId = intent != null ? intent.getIntExtra("dismiss_notification_id", -1) : -1;
 
         TextView titleView = root.findViewById(R.id.alert_title);
         TextView bodyView = root.findViewById(R.id.alert_body);
+        TextView clientView = root.findViewById(R.id.alert_client);
         Button action = root.findViewById(R.id.alert_action);
+        Button call = root.findViewById(R.id.alert_call);
         if (titleView != null) {
             titleView.setText(title != null && !title.isEmpty() ? title : getString(R.string.request_alert_title));
         }
         if (bodyView != null) {
             bodyView.setText(body != null && !body.isEmpty() ? body : getString(R.string.request_alert_body));
         }
+        if (clientView != null) {
+            if (clientName.isEmpty()) {
+                clientView.setVisibility(View.GONE);
+            } else {
+                clientView.setVisibility(View.VISIBLE);
+                clientView.setText(getString(R.string.request_alert_client, clientName));
+            }
+        }
         if (action != null) {
             action.setText(R.string.request_alert_action);
             action.setOnClickListener(v -> openService());
+        }
+        if (call != null) {
+            String dialNumber = clientPhone.replaceAll("[^0-9+]", "");
+            if (dialNumber.isEmpty()) {
+                call.setVisibility(View.GONE);
+            } else {
+                call.setVisibility(View.VISIBLE);
+                call.setOnClickListener(v -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + dialNumber)));
+                    } catch (Exception ignored) {
+                    }
+                });
+            }
         }
     }
 
@@ -74,6 +108,9 @@ public class RequestAlertActivity extends Activity {
         Intent main = new Intent(this, MainActivity.class);
         main.putExtra("open_driver_alert", true);
         main.putExtra("alert_notification_id", notificationId);
+        main.putExtra("alert_ride_id", rideId);
+        main.putExtra("alert_client_name", clientName);
+        main.putExtra("alert_client_phone", clientPhone);
         main.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         startActivity(main);
         finish();

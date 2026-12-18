@@ -25,7 +25,7 @@ import android.widget.Toast;
 
 public class MainActivity extends Activity {
     static final String BASE_URL = "https://pinguiriders.totalh.net/";
-    static final String WEB_VERSION = "105";
+    static final String WEB_VERSION = "106";
     static final String PREFS = "pinguiriders";
     private static final int NOTIFICATION_PERMISSION = 41;
     private static final int LOCATION_PERMISSION = 42;
@@ -154,9 +154,13 @@ public class MainActivity extends Activity {
         }
         if (openDriverAlert) {
             String alertId = intent != null ? intent.getStringExtra("alert_notification_id") : null;
+            String alertRideId = intent != null ? intent.getStringExtra("alert_ride_id") : null;
             String url = BASE_URL + "?v=" + WEB_VERSION + "&native_alert=1";
             if (alertId != null && !alertId.isEmpty()) {
                 url += "&notification_id=" + Uri.encode(alertId);
+            }
+            if (alertRideId != null && !alertRideId.isEmpty()) {
+                url += "&native_ride_id=" + Uri.encode(alertRideId);
             }
             webView.loadUrl(url + "#/conductor");
         } else if (openNotifications) {
@@ -297,6 +301,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void prepareAlerts(String role) {
+            prefs().edit().putString("role", role == null ? "" : role).apply();
             runOnUiThread(() -> {
                 requestNotificationPermission(true);
                 if ("driver".equals(role)) maybeEnableFullScreenIntent();
@@ -307,6 +312,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void notifyAlert(String id, String kind, String title, String body) {
             runOnUiThread(() -> NotificationService.deliverAlert(MainActivity.this, sessionToken(), id, kind, title, body));
+        }
+
+        @JavascriptInterface
+        public void notifyAlertDetails(String id, String kind, String title, String body,
+                                       String rideId, String clientName, String clientPhone) {
+            runOnUiThread(() -> NotificationService.deliverAlert(MainActivity.this, sessionToken(), id, kind,
+                    title, body, rideId, clientName, clientPhone));
         }
     }
 }

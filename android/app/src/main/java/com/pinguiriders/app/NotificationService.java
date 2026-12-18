@@ -1,7 +1,6 @@
 package com.pinguiriders.app;
 
 import android.Manifest;
-import android.app.ActivityManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -38,7 +37,7 @@ public class NotificationService extends Service {
     private static final String API = "https://pinguiriders.totalh.net/api/index.php?action=notifications";
     private static final String PREFS = "pinguiriders";
     private static final String CHANNEL_ALERTS = "pinguiriders_alerts_v2";
-    private static final String CHANNEL_REQUESTS = "pinguiriders_requests_v3";
+    private static final String CHANNEL_REQUESTS = "pinguiriders_requests_v4";
     private static final String CHANNEL_SERVICE = "pinguiriders_service";
     private static final int SERVICE_NOTIFICATION_ID = 7001;
     private static final long POLL_SECONDS = 10;
@@ -80,6 +79,7 @@ public class NotificationService extends Service {
         requests.enableVibration(true);
         requests.setVibrationPattern(new long[]{0, 600, 300, 600, 300, 1000});
         requests.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        requests.setShowBadge(true);
         manager.createNotificationChannel(requests);
 
         NotificationChannel service = new NotificationChannel(
@@ -157,10 +157,17 @@ public class NotificationService extends Service {
     }
 
     static boolean deliverAlert(Context context, String token, String id, String kind, String title, String body) {
+        return deliverAlert(context, token, id, kind, title, body, "", "", "");
+    }
+
+    static boolean deliverAlert(Context context, String token, String id, String kind, String title, String body,
+                                String rideId, String clientName, String clientPhone) {
         if (context == null || token == null || token.isEmpty() || id == null || id.isEmpty()) return false;
         ensureChannels(context);
         if (!claimAlert(context, token, id)) return false;
-        postAlertInternal(context, id, kind == null ? "info" : kind, title == null ? "PinguiRiders" : title, body == null ? "" : body);
+        postAlertInternal(context, id, kind == null ? "info" : kind, title == null ? "PinguiRiders" : title,
+                body == null ? "" : body, rideId == null ? "" : rideId, clientName == null ? "" : clientName,
+                clientPhone == null ? "" : clientPhone);
         return true;
     }
 
@@ -207,7 +214,12 @@ public class NotificationService extends Service {
                 boolean claimed = claimAlert(this, token, id);
                 if (!claimed) continue;
                 if (initialized || isRequest) {
-                    postAlertInternal(this, id, kind, item.optString("title", "PinguiRiders"), item.optString("body", ""));
+                    JSONObject data = item.optJSONObject("data");
+                    String rideId = data == null ? "" : data.optString("rideId", "");
+                    String clientName = data == null ? "" : data.optString("clientName", "");
+                    String clientPhone = data == null ? "" : data.optString("clientPhone", "");
+                    postAlertInternal(this, id, kind, item.optString("title", "PinguiRiders"),
+                            item.optString("body", ""), rideId, clientName, clientPhone);
                 }
             }
             if (!initialized) {
@@ -218,17 +230,23 @@ public class NotificationService extends Service {
         }
     }
 
-    private static boolean isAppForeground(Context context) {
-        try {
-            ActivityManager.RunningAppProcessInfo info = new ActivityManager.RunningAppProcessInfo();
-            ActivityManager.getMyMemoryState(info);
-            return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
-        } catch (Exception ignored) {
-            return false;
-        }
+    private static Intent requestAlertIntent(Context context, String id, String title, String body,
+                                             int notificationId, String rideId, String clientName,
+                                             String clientPhone) {
+        Intent intent = new Intent(context, RequestAlertActivity.class);
+        intent.putExtra("notification_id", id);
+        intent.putExtra("title", title);
+        intent.putExtra("body", body);
+        intent.putExtra("dismiss_notification_id", notificationId);
+        intent.putExtra("ride_id", rideId);
+        intent.putExtra("client_name", clientName);
+        intent.putExtra("client_phone", clientPhone);
+        intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+        return intent;
     }
 
-    private static void postAlertInternal(Context context, String id, String kind, String title, String body) {
+    private static void postAlertInternal(Context context, String id, String kind, String title, String body,
+                                          String rideId, String clientName, String clientPhone) {
         boolean isRequest = "request".equals(kind);
         if (isRequest) {
             EmergencyAlert.startRequestAlert(context);
@@ -244,17 +262,13 @@ public class NotificationService extends Service {
 
             Intent open;
             if (isRequest) {
-                open = new Intent(context, RequestAlertActivity.class);
-                open.putExtra("notification_id", id);
-                open.putExtra("title", title);
-                open.putExtra("body", body);
-                open.putExtra("dismiss_notification_id", notificationId);
+                open = requestAlertIntent(context, id, title, body, notificationId, rideId, clientName, clientPhone);
             } else {
                 open = new Intent(context, MainActivity.class);
                 open.putExtra("open_notifications", true);
                 open.putExtra("dismiss_notification_id", notificationId);
+                open.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
             }
-            open.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
 
             if (canNotify) {
                 PendingIntent pending = PendingIntent.getActivity(
@@ -273,27 +287,33 @@ public class NotificationService extends Service {
                         .setContentIntent(pending)
                         .setWhen(System.currentTimeMillis())
                         .setPriority(Notification.PRIORITY_MAX)
-                        .setCategory(isRequest ? Notification.CATEGORY_ALARM : Notification.CATEGORY_MESSAGE)
+                        .setCategory(isRequest ? Notification.CATEGORY_CALL : Notification.CATEGORY_MESSAGE)
                         .setVisibility(Notification.VISIBILITY_PUBLIC);
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
                     builder.setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE);
                     builder.setVibrate(isRequest ? new long[]{0, 600, 300, 600, 300, 1000} : new long[]{0, 300, 180, 300});
                 }
                 if (isRequest) {
-                    Intent fullScreen = new Intent(context, RequestAlertActivity.class);
-                    fullScreen.putExtra("notification_id", id);
-                    fullScreen.putExtra("title", title);
-                    fullScreen.putExtra("body", body);
-                    fullScreen.putExtra("dismiss_notification_id", notificationId);
-                    fullScreen.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
                     PendingIntent fullScreenPending = PendingIntent.getActivity(
                             context,
                             id.hashCode() + 17,
-                            fullScreen,
+                            requestAlertIntent(context, id, title, body, notificationId, rideId, clientName, clientPhone),
                             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
                     builder.setFullScreenIntent(fullScreenPending, true)
                             .setOngoing(true)
-                            .setAutoCancel(false);
+                            .setAutoCancel(false)
+                            .setOnlyAlertOnce(false);
+                    String dialNumber = clientPhone == null ? "" : clientPhone.replaceAll("[^0-9+]", "");
+                    if (!dialNumber.isEmpty()) {
+                        Intent dial = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + dialNumber));
+                        dial.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        PendingIntent dialPending = PendingIntent.getActivity(
+                                context,
+                                id.hashCode() + 29,
+                                dial,
+                                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                        builder.addAction(android.R.drawable.ic_menu_call, "Llamar al cliente", dialPending);
+                    }
                 } else {
                     builder.setAutoCancel(true);
                 }
@@ -306,7 +326,7 @@ public class NotificationService extends Service {
                 }
             }
 
-            if (isRequest && isAppForeground(context)) {
+            if (isRequest) {
                 try {
                     context.startActivity(open);
                 } catch (Exception error) {

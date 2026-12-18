@@ -857,6 +857,7 @@ function pr_notification_items(string $userId): array
             'read' => $read,
             'readAt' => $row['read_at'],
             'general' => $row['user_id'] === null,
+            'data' => pr_decode((string) ($row['data'] ?? '')),
         ];
     }
     return ['items' => $items, 'unread' => $unread];
@@ -881,10 +882,11 @@ function pr_notification_sent(): array
     return $items;
 }
 
-function pr_send_notification(string $actorId, ?string $targetUserId, string $title, string $body, string $kind = 'info'): array
+function pr_send_notification(string $actorId, ?string $targetUserId, string $title, string $body, string $kind = 'info', array $data = []): array
 {
     $pdo = pr_pdo();
     $id = pr_uid('ntf');
+    $payload = array_merge(['target' => $targetUserId], $data);
     $stmt = $pdo->prepare('INSERT INTO pr_notifications (id, user_id, title, body, kind, created_by, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
     $stmt->execute([
         $id,
@@ -894,9 +896,9 @@ function pr_send_notification(string $actorId, ?string $targetUserId, string $ti
         $kind,
         $actorId,
         gmdate('c'),
-        pr_json(['target' => $targetUserId]),
+        pr_json($payload),
     ]);
-    return ['id' => $id, 'title' => $title, 'body' => $body, 'kind' => $kind, 'target' => $targetUserId, 'createdAt' => gmdate('c')];
+    return ['id' => $id, 'title' => $title, 'body' => $body, 'kind' => $kind, 'target' => $targetUserId, 'createdAt' => gmdate('c'), 'data' => $payload];
 }
 
 function pr_notify_new_service(array $ride, ?string $driverId): void
@@ -913,7 +915,18 @@ function pr_notify_new_service(array $ride, ?string $driverId): void
     $title = 'Nueva solicitud de ' . $type;
     $body = 'Servicio ' . $code . ': ' . mb_substr($pickup, 0, 70) . ' → ' . mb_substr($dropoff, 0, 70)
         . '. Recibes ' . $currency . ' ' . number_format($earnings, 2) . '.';
-    pr_send_notification('system', $driverId, $title, $body, 'request');
+    $db = pr_load_db();
+    $client = pr_find_user($db, $ride['clientId'] ?? null);
+    pr_send_notification('system', $driverId, $title, $body, 'request', [
+        'rideId' => (string) ($ride['id'] ?? ''),
+        'rideCode' => $code,
+        'rideType' => (string) ($ride['type'] ?? 'ride'),
+        'clientId' => (string) ($ride['clientId'] ?? ''),
+        'clientName' => (string) ($client['name'] ?? 'Cliente'),
+        'clientPhone' => (string) ($client['phone'] ?? ''),
+        'pickup' => $pickup,
+        'dropoff' => $dropoff,
+    ]);
 }
 
 function pr_notify_admins(string $title, string $body, string $kind = 'info'): void

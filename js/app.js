@@ -3457,14 +3457,21 @@ function showServiceAlert(item) {
     showToast(item.body, 'warn', item.title);
     return;
   }
+  const data = item.data || {};
+  const phone = String(data.clientPhone || '').replace(/[^0-9+]/g, '');
+  const client = data.clientName ? `<p class="hint" style="margin-top:10px"><strong>Cliente:</strong> ${esc(data.clientName)}</p>` : '';
+  const callButton = phone
+    ? `<a class="btn btn-secondary" href="tel:${esc(phone)}">${icon('phone')} Llamar al cliente</a>`
+    : '';
   const overlay = openModal({
     title: item.title || 'Nueva solicitud de servicio',
     subtitle: 'PinguiRiders · aviso para conductores',
     dismissible: false,
     onClose: stopAlertSound,
     body: `<div class="notice warn">${icon('alert')}<div><strong>${esc(item.title || 'Nueva solicitud de servicio')}</strong><br>${esc(item.body || '')}</div></div>
-      <p class="hint" style="margin-top:12px">Presiona el botón para revisar el servicio asignado.</p>`,
-    footer: '<button type="button" class="btn btn-primary" data-alert-open-service>Ver servicio</button>'
+      ${client}
+      <p class="hint" style="margin-top:12px">Presiona el botón para revisar el servicio asignado y responder al cliente.</p>`,
+    footer: `<div style="display:grid;gap:10px"><button type="button" class="btn btn-primary" data-alert-open-service>Ver servicio</button>${callButton}</div>`
   });
   overlay.querySelector('[data-alert-open-service]')?.addEventListener('click', () => {
     stopAlertSound();
@@ -3491,24 +3498,40 @@ async function refreshNotifications({ announce = false, rerender = true } = {}) 
   updateNotificationBadge();
   if (wasReady && announce) {
     const fresh = notifications.items.filter((item) => !item.read && !previousIds.has(item.id));
+    const bridge = window.AndroidBridge;
+    const nativeAlerts = Boolean(bridge && (bridge.notifyAlertDetails || bridge.notifyAlert));
     if (fresh.length) {
       const requestAlert = fresh.find((item) => item.kind === 'request' && item.id !== lastAlertedNotificationId);
       if (requestAlert && session.role === 'driver') {
         lastAlertedNotificationId = requestAlert.id;
-        playAlertSound(true);
-        showServiceAlert(requestAlert);
+        if (!nativeAlerts) {
+          playAlertSound(true);
+          showServiceAlert(requestAlert);
+        }
       } else {
         const latest = fresh[0] || notifications.items.find((item) => !item.read);
-        if (latest) {
+        if (latest && !nativeAlerts) {
           playAlertSound(false);
           showToast(latest.body, latest.kind === 'alert' ? 'warning' : 'info', latest.title);
         }
       }
-      const bridge = window.AndroidBridge;
-      if (bridge?.notifyAlert) {
+      if (nativeAlerts) {
         for (const item of fresh) {
+          const data = item.data || {};
           try {
-            bridge.notifyAlert(String(item.id || ''), String(item.kind || 'info'), String(item.title || ''), String(item.body || ''));
+            if (bridge.notifyAlertDetails) {
+              bridge.notifyAlertDetails(
+                String(item.id || ''),
+                String(item.kind || 'info'),
+                String(item.title || ''),
+                String(item.body || ''),
+                String(data.rideId || ''),
+                String(data.clientName || ''),
+                String(data.clientPhone || '')
+              );
+            } else {
+              bridge.notifyAlert(String(item.id || ''), String(item.kind || 'info'), String(item.title || ''), String(item.body || ''));
+            }
           } catch {
             // Continúa con las demás notificaciones.
           }
@@ -3561,9 +3584,16 @@ async function boot() {
   if (bootUser) window.AndroidBridge?.prepareAlerts?.(bootUser.role);
   if (bootUser && ['client', 'driver'].includes(bootUser.role)) requestLocationPermissionPrompt();
   if (bootUser?.role === 'driver' && new URLSearchParams(location.search).get('native_alert') === '1') {
-    const alertId = new URLSearchParams(location.search).get('notification_id');
+    const params = new URLSearchParams(location.search);
+    const alertId = params.get('notification_id');
+    const nativeRideId = params.get('native_ride_id');
     if (alertId) lastAlertedNotificationId = alertId;
     history.replaceState(null, '', location.pathname + (location.hash || '#/conductor'));
+    if (nativeRideId) {
+      setTimeout(() => {
+        if (!isModalOpen()) openRideModal(nativeRideId, 'driver');
+      }, 350);
+    }
   }
   if (notificationsTimer) clearInterval(notificationsTimer);
   notificationsTimer = setInterval(pollUpdates, 10000);
