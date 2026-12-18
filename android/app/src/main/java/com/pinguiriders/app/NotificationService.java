@@ -16,6 +16,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
+import android.webkit.CookieManager;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -34,13 +35,14 @@ import java.util.concurrent.TimeUnit;
 
 public class NotificationService extends Service {
     private static final String TAG = "PinguiRidersNotify";
-    private static final String API = "https://pinguiriders.totalh.net/api/index.php?action=notifications";
+    private static final String API_ORIGIN = "https://pinguiriders.totalh.net";
+    private static final String API = API_ORIGIN + "/api/index.php?action=notifications";
     private static final String PREFS = "pinguiriders";
     private static final String CHANNEL_ALERTS = "pinguiriders_alerts_v2";
     private static final String CHANNEL_REQUESTS = "pinguiriders_requests_v4";
     private static final String CHANNEL_SERVICE = "pinguiriders_service";
     private static final int SERVICE_NOTIFICATION_ID = 7001;
-    private static final long POLL_SECONDS = 10;
+    private static final long POLL_SECONDS = 5;
     private static final Object SEEN_LOCK = new Object();
 
     private ScheduledExecutorService executor;
@@ -175,12 +177,23 @@ public class NotificationService extends Service {
         try {
             String token = prefs().getString("token", "");
             if (token.isEmpty()) return;
-            HttpURLConnection connection = (HttpURLConnection) new URL(API).openConnection();
+            HttpURLConnection connection = (HttpURLConnection) new URL(API + "&_=" + System.currentTimeMillis()).openConnection();
             connection.setConnectTimeout(20000);
             connection.setReadTimeout(20000);
-            connection.setRequestProperty("Accept", "application/json");
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Accept", "application/json, text/plain, */*");
+            connection.setRequestProperty("Accept-Language", "es-MX,es;q=0.9,en;q=0.8");
             connection.setRequestProperty("Authorization", "Bearer " + token);
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 PinguiRiders/1.1");
+            connection.setRequestProperty("Referer", API_ORIGIN + "/");
+            connection.setRequestProperty("Origin", API_ORIGIN);
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
+            try {
+                String cookie = CookieManager.getInstance().getCookie(API_ORIGIN);
+                if (cookie != null && !cookie.isEmpty()) {
+                    connection.setRequestProperty("Cookie", cookie);
+                }
+            } catch (Exception ignored) {
+            }
             int code = connection.getResponseCode();
             if (code != 200) {
                 connection.disconnect();
@@ -335,6 +348,22 @@ public class NotificationService extends Service {
             }
         } catch (Exception error) {
             Log.w(TAG, "post failed: " + error.getMessage());
+        }
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        super.onTaskRemoved(rootIntent);
+        try {
+            if (!prefs().getString("token", "").isEmpty()) {
+                Intent restart = new Intent(getApplicationContext(), NotificationService.class);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    getApplicationContext().startForegroundService(restart);
+                } else {
+                    getApplicationContext().startService(restart);
+                }
+            }
+        } catch (Exception ignored) {
         }
     }
 

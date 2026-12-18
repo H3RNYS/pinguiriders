@@ -3504,10 +3504,8 @@ async function refreshNotifications({ announce = false, rerender = true } = {}) 
       const requestAlert = fresh.find((item) => item.kind === 'request' && item.id !== lastAlertedNotificationId);
       if (requestAlert && session.role === 'driver') {
         lastAlertedNotificationId = requestAlert.id;
-        if (!nativeAlerts) {
-          playAlertSound(true);
-          showServiceAlert(requestAlert);
-        }
+        if (!nativeAlerts) playAlertSound(true);
+        showServiceAlert(requestAlert);
       } else {
         const latest = fresh[0] || notifications.items.find((item) => !item.read);
         if (latest && !nativeAlerts) {

@@ -3,6 +3,7 @@ package com.pinguiriders.app;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -21,11 +22,10 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.ProgressBar;
-import android.widget.Toast;
 
 public class MainActivity extends Activity {
     static final String BASE_URL = "https://pinguiriders.totalh.net/";
-    static final String WEB_VERSION = "106";
+    static final String WEB_VERSION = "107";
     static final String PREFS = "pinguiriders";
     private static final int NOTIFICATION_PERMISSION = 41;
     private static final int LOCATION_PERMISSION = 42;
@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
     private String pendingGeoOrigin;
     private GeolocationPermissions.Callback pendingGeoCallback;
     private boolean notificationSettingsPrompted = false;
+    private boolean fullScreenDialogShown = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -44,6 +45,7 @@ public class MainActivity extends Activity {
 
         NotificationService.ensureChannels(this);
         requestNotificationPermission(false);
+        if ("driver".equals(prefs().getString("role", ""))) maybeEnableFullScreenIntent();
         if (!sessionToken().isEmpty()) requestLocationPermission();
 
         webView = findViewById(R.id.webview);
@@ -200,20 +202,34 @@ public class MainActivity extends Activity {
     }
 
     private void maybeEnableFullScreenIntent() {
-        if (Build.VERSION.SDK_INT < 34) return;
+        if (Build.VERSION.SDK_INT < 34 || fullScreenDialogShown || isFinishing()) return;
         try {
             NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (manager != null && !manager.canUseFullScreenIntent()) {
-                long lastPrompt = prefs().getLong("last_fullscreen_prompt", 0L);
-                if (System.currentTimeMillis() - lastPrompt > 24L * 60L * 60L * 1000L) {
-                    prefs().edit().putLong("last_fullscreen_prompt", System.currentTimeMillis()).apply();
-                    Toast.makeText(this, "Activa pantalla completa para las alertas de emergencia", Toast.LENGTH_LONG).show();
-                    Intent settings = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()));
-                    settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(settings);
-                }
+                fullScreenDialogShown = true;
+                new AlertDialog.Builder(this)
+                        .setTitle("Activa las alertas de llamada")
+                        .setMessage("Para que las solicitudes de servicio suenen y aparezcan sobre la pantalla bloqueada, activa el permiso de pantalla completa para PinguiRiders.")
+                        .setPositiveButton("Abrir ajustes", (dialog, which) -> openFullScreenSettings())
+                        .setNegativeButton("Ahora no", null)
+                        .show();
             }
         } catch (Exception ignored) {
+        }
+    }
+
+    private void openFullScreenSettings() {
+        try {
+            Intent settings = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()));
+            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(settings);
+        } catch (Exception error) {
+            try {
+                Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+                details.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(details);
+            } catch (Exception ignored) {
+            }
         }
     }
 

@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -32,6 +33,7 @@ public final class EmergencyAlert {
     private static Handler toneHandler;
     private static Runnable toneRunnable;
     private static Vibrator vibrator;
+    private static PowerManager.WakeLock wakeLock;
     private static boolean requestActive = false;
 
     private EmergencyAlert() {
@@ -40,6 +42,7 @@ public final class EmergencyAlert {
     public static synchronized void startRequestAlert(Context context) {
         if (requestActive) return;
         requestActive = true;
+        acquireWakeLock(context);
         startLoopingSound(context);
         startVibration(context, REQUEST_VIBRATION, true);
     }
@@ -52,6 +55,7 @@ public final class EmergencyAlert {
 
     public static synchronized void stop(Context context) {
         requestActive = false;
+        releaseWakeLock();
         if (loopingPlayer != null) {
             try {
                 loopingPlayer.stop();
@@ -231,6 +235,7 @@ public final class EmergencyAlert {
                     .setUsage(usage)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build());
+            player.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK);
             player.setDataSource(context, uri);
             player.setLooping(loop);
             player.prepare();
@@ -245,6 +250,29 @@ public final class EmergencyAlert {
             }
             Log.w(TAG, "sound failed " + uri + ": " + error.getMessage());
             return null;
+        }
+    }
+
+    private static void acquireWakeLock(Context context) {
+        try {
+            if (wakeLock == null) {
+                PowerManager manager = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+                if (manager == null) return;
+                wakeLock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PinguiRiders:RequestAlert");
+                wakeLock.setReferenceCounted(false);
+            }
+            if (!wakeLock.isHeld()) {
+                wakeLock.acquire(15L * 60L * 1000L);
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "wake lock failed: " + error.getMessage());
+        }
+    }
+
+    private static void releaseWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (Exception ignored) {
         }
     }
 
