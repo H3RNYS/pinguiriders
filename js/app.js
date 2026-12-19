@@ -8,7 +8,9 @@ import {
   formatKm,
   formatMinutes,
   formatDate,
-  computeQuote
+  computeQuote,
+  normalizeVehicleType,
+  vehiclePricing
 } from './store.js';
 import {
   mapsAvailable,
@@ -152,6 +154,14 @@ function paymentBadge(status) {
 
 function typeLabel(type) {
   return type === 'delivery' ? 'Delivery' : 'Viaje';
+}
+
+function vehicleTypeLabel(type) {
+  return normalizeVehicleType(type) === 'moto' ? 'Moto' : 'Carro';
+}
+
+function vehicleTypeIcon(type) {
+  return normalizeVehicleType(type) === 'moto' ? 'moto' : 'car';
 }
 
 function typeBadge(type) {
@@ -685,7 +695,8 @@ function viewRegister(kind) {
               isDriver
                 ? `<div class="field"><label for="reg-zone">Zona de operación</label><input class="input" id="reg-zone" name="zone" placeholder="Ej. Condesa / Roma / Centro" required /></div>
                    <div class="field"><label for="reg-license">Número de licencia</label><input class="input" id="reg-license" name="license" placeholder="Licencia de conducir" required /></div>
-                   <div class="field"><label for="reg-make">Marca del vehículo</label><input class="input" id="reg-make" name="make" placeholder="Nissan" required /></div>
+                   <div class="field span-2"><label for="reg-vehicle-type">Tipo de vehículo</label><select class="select" id="reg-vehicle-type" name="vehicleType" required><option value="car">Carro</option><option value="moto">Moto</option></select><span class="hint">Las tarifas y solicitudes se asignan según el tipo de vehículo.</span></div>
+                   <div class="field"><label for="reg-make">Marca del vehículo</label><input class="input" id="reg-make" name="make" placeholder="Nissan / Honda" required /></div>
                    <div class="field"><label for="reg-model">Modelo</label><input class="input" id="reg-model" name="model" placeholder="Versa" required /></div>
                    <div class="field"><label for="reg-year">Año</label><input class="input" id="reg-year" name="year" inputmode="numeric" placeholder="2021" required /></div>
                    <div class="field"><label for="reg-color">Color</label><input class="input" id="reg-color" name="color" placeholder="Blanco" required /></div>
@@ -785,7 +796,7 @@ function routePointsHtml(ride) {
 function driverChipHtml(driver) {
   if (!driver) return '';
   const vehicle = driver.vehicle
-    ? `${driver.vehicle.make || ''} ${driver.vehicle.model || ''} ${driver.vehicle.color ? `· ${driver.vehicle.color}` : ''}`.trim()
+    ? `${vehicleTypeLabel(driver.vehicle.type)} · ${driver.vehicle.make || ''} ${driver.vehicle.model || ''} ${driver.vehicle.color ? `· ${driver.vehicle.color}` : ''}`.trim()
     : '';
   return `<div class="driver-chip">
     <span class="avatar lime">${esc(initials(driver.name))}</span>
@@ -814,6 +825,7 @@ function rideFactsHtml(ride, viewer) {
     <span class="fact">${icon('route')} ${formatKm(ride.distanceKm)}</span>
     <span class="fact">${icon('clock')} ${formatMinutes(ride.durationMin)}</span>
     <span class="fact">${icon(ride.type === 'delivery' ? 'package' : 'car')} ${typeLabel(ride.type)}</span>
+    <span class="fact">${icon(vehicleTypeIcon(ride.vehicleType))} ${vehicleTypeLabel(ride.vehicleType)}</span>
     ${viewer === 'driver' ? `<span class="fact">${icon('wallet')} Recibes ${money(earnings, currency)}</span>` : `<span class="fact">${icon('wallet')} ${money(earnings, currency)}</span>`}
   </div>`;
 }
@@ -1069,6 +1081,14 @@ function viewClientRequest(user) {
                 </div>
               </div>
               <div class="field span-2">
+                <label>Tipo de vehículo</label>
+                <div class="chip-row" data-role="vehicle-switch">
+                  <button type="button" class="btn btn-primary" data-action="vehicle-type" data-vehicle="car">${icon('car')} Carro</button>
+                  <button type="button" class="btn btn-secondary" data-action="vehicle-type" data-vehicle="moto">${icon('moto')} Moto</button>
+                </div>
+                <span class="hint">La tarifa y los conductores disponibles cambian según el vehículo.</span>
+              </div>
+              <div class="field span-2">
                 <label for="pickup-address">Origen</label>
                 <div class="input-group">
                   <input class="input" id="pickup-address" name="pickup" placeholder="Escribe tu dirección de recogida" autocomplete="street-address" value="${esc(user.location?.address || '')}" required />
@@ -1114,6 +1134,7 @@ function viewClientRequest(user) {
             <div class="ride-facts" style="margin-top:14px">
               <span class="fact" data-role="req-distance">${icon('route')} —</span>
               <span class="fact" data-role="req-duration">${icon('clock')} —</span>
+              <span class="fact" data-role="req-vehicle">${icon('car')} Carro</span>
             </div>
             <div class="fare-box" style="margin-top:16px" data-role="req-fare"><div class="hint">Completa origen y destino para calcular la tarifa.</div></div>
             <p class="hint" data-role="req-drivers" style="margin-top:12px">Selecciona un origen para ver conductores disponibles.</p>
@@ -1137,6 +1158,7 @@ function mountRequestFlow(user) {
   if (!form) return;
   const flow = {
     type: 'ride',
+    vehicleType: 'car',
     pickup: user.location ? { lat: user.location.lat, lng: user.location.lng, address: user.location.address || '' } : null,
     dropoff: null,
     route: null,
@@ -1215,12 +1237,17 @@ function updateRequestTypeUI() {
     button.classList.toggle('btn-primary', active);
     button.classList.toggle('btn-secondary', !active);
   });
+  document.querySelectorAll('[data-action="vehicle-type"]').forEach((button) => {
+    const active = normalizeVehicleType(button.dataset.vehicle) === flow.vehicleType;
+    button.classList.toggle('btn-primary', active);
+    button.classList.toggle('btn-secondary', !active);
+  });
   const deliveryFields = document.querySelector('[data-role="delivery-fields"]');
   deliveryFields?.classList.toggle('hidden', flow.type !== 'delivery');
   const description = document.getElementById('package-description');
   if (description) description.required = flow.type === 'delivery';
   if (flow.route) {
-    flow.quote = computeQuote(pricing(), flow.type, flow.route.distanceKm, flow.route.durationMin);
+    flow.quote = computeQuote(pricing(), flow.type, flow.route.distanceKm, flow.route.durationMin, flow.vehicleType);
   }
   updateRequestSummary();
 }
@@ -1231,11 +1258,13 @@ function updateRequestSummary() {
   const route = flow.route;
   const distanceEl = document.querySelector('[data-role="req-distance"]');
   const durationEl = document.querySelector('[data-role="req-duration"]');
+  const vehicleEl = document.querySelector('[data-role="req-vehicle"]');
   const fareEl = document.querySelector('[data-role="req-fare"]');
   const driversEl = document.querySelector('[data-role="req-drivers"]');
   const submit = document.getElementById('request-submit');
   if (distanceEl) distanceEl.innerHTML = `${icon('route')} ${route ? formatKm(route.distanceKm) : '—'}`;
   if (durationEl) durationEl.innerHTML = `${icon('clock')} ${route ? formatMinutes(route.durationMin) : '—'}`;
+  if (vehicleEl) vehicleEl.innerHTML = `${icon(vehicleTypeIcon(flow.vehicleType))} ${vehicleTypeLabel(flow.vehicleType)}`;
   if (fareEl) {
     fareEl.innerHTML = flow.routeBusy
       ? `<div class="hint">${icon('refresh', 'spin')} Calculando ruta y tarifa…</div>`
@@ -1247,10 +1276,10 @@ function updateRequestSummary() {
     if (!flow.pickup) {
       driversEl.textContent = 'Selecciona un origen para ver conductores disponibles.';
     } else {
-      const count = Store.getAvailableDrivers(flow.pickup).length;
+      const count = Store.getAvailableDrivers(flow.pickup, flow.vehicleType).length;
       driversEl.innerHTML = count
-        ? `${icon('car', 'inline-icon')} ${count} conductor${count === 1 ? '' : 'es'} disponible${count === 1 ? '' : 's'} cerca del origen.`
-        : `${icon('alert', 'inline-icon')} No hay conductores disponibles ahora. La solicitud quedará en búsqueda y administración podrá asignarla.`;
+        ? `${icon(vehicleTypeIcon(flow.vehicleType), 'inline-icon')} ${count} conductor${count === 1 ? '' : 'es'} de ${vehicleTypeLabel(flow.vehicleType).toLowerCase()} disponible${count === 1 ? '' : 's'} cerca del origen.`
+        : `${icon('alert', 'inline-icon')} No hay conductores de ${vehicleTypeLabel(flow.vehicleType).toLowerCase()} disponibles ahora. La solicitud quedará en búsqueda y administración podrá asignarla.`;
     }
   }
   const pickupText = document.getElementById('pickup-address')?.value.trim();
@@ -1290,7 +1319,7 @@ async function updateRequestRoute() {
     const route = await getRoute(flow.pickup, flow.dropoff, pricing());
     if (requestFlow !== flow || token !== flow.routeToken) return;
     flow.route = route;
-    flow.quote = computeQuote(pricing(), flow.type, route.distanceKm, route.durationMin);
+    flow.quote = computeQuote(pricing(), flow.type, route.distanceKm, route.durationMin, flow.vehicleType);
     refreshRequestLayer();
   } catch (error) {
     if (requestFlow === flow) showToast(error.message || 'No pudimos calcular la ruta.', 'error');
@@ -1490,6 +1519,7 @@ function viewDriverPending(user) {
         <div class="card card-pad">
           <h3>Datos enviados</h3>
           <dl class="kv" style="margin-top:16px">
+            <dt>Tipo de vehículo</dt><dd>${esc(vehicleTypeLabel(vehicle?.type))}</dd>
             <dt>Vehículo</dt><dd>${esc(`${vehicle?.make || ''} ${vehicle?.model || ''} ${vehicle?.year || ''}`.trim() || '—')}</dd>
             <dt>Color</dt><dd>${esc(vehicle?.color || '—')}</dd>
             <dt>Placa</dt><dd>${esc(vehicle?.plate || '—')}</dd>
@@ -1673,6 +1703,7 @@ function viewProfile(user) {
                   <div class="panel-body">
                     <form data-form="driver-vehicle">
                       <div class="form-grid">
+                        <div class="field span-2"><label>Tipo de vehículo</label><select class="select" name="vehicleType" required><option value="car" ${normalizeVehicleType(user.driver?.vehicle?.type) === 'car' ? 'selected' : ''}>Carro</option><option value="moto" ${normalizeVehicleType(user.driver?.vehicle?.type) === 'moto' ? 'selected' : ''}>Moto</option></select></div>
                         <div class="field"><label>Marca</label><input class="input" name="make" value="${esc(user.driver?.vehicle?.make || '')}" required /></div>
                         <div class="field"><label>Modelo</label><input class="input" name="model" value="${esc(user.driver?.vehicle?.model || '')}" required /></div>
                         <div class="field"><label>Año</label><input class="input" name="year" value="${esc(user.driver?.vehicle?.year || '')}" required /></div>
@@ -1777,6 +1808,7 @@ function pendingDriverCard(driver, canApprove = false) {
       ${statusBadge('pending', 'driver')}
     </div>
     <dl class="kv" style="margin-top:18px">
+      <dt>Tipo de vehículo</dt><dd>${esc(vehicleTypeLabel(vehicle.type))}</dd>
       <dt>Vehículo</dt><dd>${esc(`${vehicle.make || ''} ${vehicle.model || ''} ${vehicle.year || ''}`.trim() || '—')}</dd>
       <dt>Color / placa</dt><dd>${esc(vehicle.color || '—')} · ${esc(vehicle.plate || '—')}</dd>
       <dt>Licencia</dt><dd>${esc(driver.driver?.license || '—')}</dd>
@@ -1831,7 +1863,7 @@ function viewAdminPanel(user, section, base) {
         <div class="panel" style="margin-bottom:0">
           <div class="panel-head"><div><h3>Flota activa</h3><p>Conductores aprobados.</p></div><a class="btn btn-sm btn-ghost" href="#${base}/conductores">Gestionar ${icon('arrow')}</a></div>
           <div class="panel-body">
-            <div class="method-list">${drivers.length ? drivers.map((driver) => `<div class="driver-chip"><span class="avatar lime">${esc(initials(driver.name))}</span><div class="driver-copy"><strong>${esc(driver.name)}</strong><span>${esc(driver.driver?.vehicle?.make || '')} ${esc(driver.driver?.vehicle?.model || '')} · ${esc(driver.driver?.vehicle?.plate || '')}</span></div><span class="chip-row">${driver.activeRideId ? '<span class="badge badge-violet">En servicio</span>' : driver.driver?.available ? '<span class="badge badge-completed">En línea</span>' : '<span class="badge">Fuera de línea</span>'}</span></div>`).join('') : '<p class="muted small">No hay conductores activos.</p>'}</div>
+            <div class="method-list">${drivers.length ? drivers.map((driver) => `<div class="driver-chip"><span class="avatar lime">${esc(initials(driver.name))}</span><div class="driver-copy"><strong>${esc(driver.name)}</strong><span>${esc(vehicleTypeLabel(driver.driver?.vehicle?.type))} · ${esc(driver.driver?.vehicle?.make || '')} ${esc(driver.driver?.vehicle?.model || '')} · ${esc(driver.driver?.vehicle?.plate || '')}</span></div><span class="chip-row">${driver.activeRideId ? '<span class="badge badge-violet">En servicio</span>' : driver.driver?.available ? '<span class="badge badge-completed">En línea</span>' : '<span class="badge">Fuera de línea</span>'}</span></div>`).join('') : '<p class="muted small">No hay conductores activos.</p>'}</div>
           </div>
         </div>
       </div>`;
@@ -1864,7 +1896,7 @@ function viewAdminPanel(user, section, base) {
       <div class="panel"><div class="panel-head"><div><h3>Flota aprobada</h3><p>Conductores que reciben asignaciones cuando están disponibles.</p></div></div><div class="panel-body flush">
         ${active.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Conductor</th><th>Vehículo</th><th>Zona</th><th>Disponibilidad</th><th>Calificación</th><th>Servicios</th><th></th></tr></thead><tbody>${active.map((driver) => {
           const stats = Store.getDriverStats(driver.id);
-          return `<tr><td><span class="cell-strong">${esc(driver.name)}</span><span class="cell-sub">${esc(driver.phone || driver.email)}</span></td><td>${esc(driver.driver?.vehicle?.make || '')} ${esc(driver.driver?.vehicle?.model || '')}<span class="cell-sub">${esc(driver.driver?.vehicle?.plate || '')}</span></td><td>${esc(truncate(driver.driver?.zone, 26) || '—')}</td><td>${driver.activeRideId ? '<span class="badge badge-violet">En servicio</span>' : driver.driver?.available ? '<span class="badge badge-completed">En línea</span>' : '<span class="badge">Fuera de línea</span>'}</td><td>${Number(driver.rating || 5).toFixed(1)} ★</td><td>${stats.completed}</td><td><div class="table-actions">${isAdmin ? `<button type="button" class="btn btn-sm btn-ghost" data-action="suspend-user" data-id="${esc(driver.id)}">Suspender</button>` : ''}</div></td></tr>`;
+          return `<tr><td><span class="cell-strong">${esc(driver.name)}</span><span class="cell-sub">${esc(driver.phone || driver.email)}</span></td><td>${esc(driver.driver?.vehicle?.make || '')} ${esc(driver.driver?.vehicle?.model || '')}<span class="cell-sub">${esc(vehicleTypeLabel(driver.driver?.vehicle?.type))} · ${esc(driver.driver?.vehicle?.plate || '')}</span></td><td>${esc(truncate(driver.driver?.zone, 26) || '—')}</td><td>${driver.activeRideId ? '<span class="badge badge-violet">En servicio</span>' : driver.driver?.available ? '<span class="badge badge-completed">En línea</span>' : '<span class="badge">Fuera de línea</span>'}</td><td>${Number(driver.rating || 5).toFixed(1)} ★</td><td>${stats.completed}</td><td><div class="table-actions">${isAdmin ? `<button type="button" class="btn btn-sm btn-ghost" data-action="suspend-user" data-id="${esc(driver.id)}">Suspender</button>` : ''}</div></td></tr>`;
         }).join('')}</tbody></table></div>` : emptyState('Sin flota activa', 'Aprueba solicitudes para habilitar conductores.', 'car')}
       </div></div>
       ${closed.length ? `<div class="panel"><div class="panel-head"><div><h3>Cuentas rechazadas o suspendidas</h3></div></div><div class="panel-body"><div class="chip-row">${closed.map((driver) => `<span class="badge badge-rose">${esc(driver.name)} · ${esc(driver.status)}</span>`).join('')}</div></div></div>` : ''}`;
@@ -1927,26 +1959,17 @@ function viewAdminPanel(user, section, base) {
     const baseCurrency = String(p.currency || 'USD').toUpperCase();
     const baseSymbol = currencySymbol(baseCurrency);
     const exchangeCurrency = String(p.exchangeCurrency || 'VES').toUpperCase();
+    const carRates = vehiclePricing(p, 'car');
+    const motoRates = vehiclePricing(p, 'moto');
     body = `<div class="grid-2" style="align-items:start">
       <div class="panel" style="margin:0"><div class="panel-head"><div><h3>Ajustes de tarifa</h3><p>Los cambios aplican a nuevas solicitudes y a la estimación del formulario.</p></div></div><div class="panel-body">
         <form data-form="pricing">
           <input type="hidden" name="locale" value="${esc(p.locale || 'es-VE')}" />
-          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin-bottom:12px">Viajes (${esc(baseSymbol)})</h4>
+          ${pricingVehicleFieldsHtml('car', 'Carro', 'car', carRates, baseSymbol)}
+          ${pricingVehicleFieldsHtml('moto', 'Moto', 'moto', motoRates, baseSymbol)}
+          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin:22px 0 12px">Comisión y moneda</h4>
           <div class="form-grid">
-            <div class="field"><label>Tarifa base (${esc(baseSymbol)})</label><input class="input pricing-input" name="baseFare" type="number" min="0" step="0.01" value="${Number(p.baseFare).toFixed(2)}" required /></div>
-            <div class="field"><label>Precio por km (${esc(baseSymbol)})</label><input class="input pricing-input" name="perKm" type="number" min="0" step="0.01" value="${Number(p.perKm).toFixed(2)}" required /></div>
-            <div class="field"><label>Precio por minuto (${esc(baseSymbol)})</label><input class="input pricing-input" name="perMin" type="number" min="0" step="0.01" value="${Number(p.perMin).toFixed(2)}" required /></div>
-            <div class="field"><label>Tarifa mínima (${esc(baseSymbol)})</label><input class="input pricing-input" name="minFare" type="number" min="0" step="0.01" value="${Number(p.minFare).toFixed(2)}" required /></div>
-          </div>
-          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin:20px 0 12px">Delivery (${esc(baseSymbol)})</h4>
-          <div class="form-grid">
-            <div class="field"><label>Base de entrega (${esc(baseSymbol)})</label><input class="input pricing-input" name="deliveryBase" type="number" min="0" step="0.01" value="${Number(p.deliveryBase).toFixed(2)}" required /></div>
-            <div class="field"><label>Precio por km (${esc(baseSymbol)})</label><input class="input pricing-input" name="deliveryPerKm" type="number" min="0" step="0.01" value="${Number(p.deliveryPerKm).toFixed(2)}" required /></div>
-            <div class="field"><label>Entrega mínima (${esc(baseSymbol)})</label><input class="input pricing-input" name="deliveryMin" type="number" min="0" step="0.01" value="${Number(p.deliveryMin).toFixed(2)}" required /></div>
             <div class="field"><label>Comisión de plataforma (%)</label><input class="input pricing-input" name="serviceFeePct" type="number" min="0" max="100" step="0.01" value="${Number(p.serviceFeePct).toFixed(2)}" required /></div>
-          </div>
-          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin:20px 0 12px">Moneda y tasa de cambio</h4>
-          <div class="form-grid">
             <div class="field"><label>Moneda principal</label><select class="select pricing-input" name="currency">${currencyOptions(baseCurrency)}</select></div>
             <div class="field"><label>Moneda de conversión</label><select class="select pricing-input" name="exchangeCurrency"><option value="VES" ${exchangeCurrency === 'VES' ? 'selected' : ''}>VES · Bolívares (Bs)</option><option value="USD" ${exchangeCurrency === 'USD' ? 'selected' : ''}>USD · Dólares ($)</option></select></div>
             <div class="field span-2"><label>Tasa de cambio (${exchangeCurrency === 'VES' ? 'Bs' : currencySymbol(exchangeCurrency)} por 1 ${esc(baseCurrency)})</label><input class="input pricing-input" name="exchangeRate" type="number" min="0" step="0.01" value="${Number(p.exchangeRate || 0).toFixed(2)}" placeholder="Ej. 20.00" required /><span class="hint">Tasa global que administración aplica a todas las tarifas para mostrar el costo en bolívares. Escribe decimales, por ejemplo 20.00.</span></div>
@@ -1960,8 +1983,8 @@ function viewAdminPanel(user, section, base) {
         </form>
       </div></div>
       <div class="panel" style="margin:0"><div class="panel-head"><div><h3>Vista previa</h3><p>Ejemplos calculados con los valores del formulario.</p></div></div><div class="panel-body">
-        <div class="preview-box"><span>Viaje de 8 km · 22 min</span><strong data-role="preview-ride">—</strong><span data-role="preview-ride-detail">—</span></div>
-        <div class="preview-box" style="margin-top:12px;background:var(--lime-soft);border-color:rgba(163,230,53,.24)"><span>Delivery de 6 km</span><strong data-role="preview-delivery">—</strong><span data-role="preview-delivery-detail">—</span></div>
+        ${pricingPreviewBoxHtml('car', 'Carro', 'car')}
+        ${pricingPreviewBoxHtml('moto', 'Moto', 'moto')}
         <div class="notice" style="margin-top:16px">${icon('info')}<span>La tarifa final se congela al crear la solicitud, incluyendo la tasa de cambio vigente. Si ajustas precios o la tasa, los servicios existentes conservan su costo.</span></div>
       </div></div>
     </div>`;
@@ -2100,14 +2123,14 @@ function openRideModal(rideId, viewer = 'client') {
   const isClient = user.id === ride.clientId;
   const isDriver = user.id === ride.driverId;
   const available = canAssign
-    ? Store.getAvailableDrivers(ride.pickup).filter((driver) => driver.id !== ride.driverId)
+    ? Store.getAvailableDrivers(ride.pickup, ride.vehicleType).filter((driver) => driver.id !== ride.driverId)
     : [];
   let driverOptions = '';
   if (ride.driver) {
     driverOptions += `<option value="${esc(ride.driver.id)}" selected>${esc(ride.driver.name)} · conductor actual</option>`;
   }
   available.forEach((driver) => {
-    driverOptions += `<option value="${esc(driver.id)}">${esc(driver.name)} · ${formatKm(driver.distanceToPickupKm)} del origen · ${esc(driver.driver?.vehicle?.plate || '')}</option>`;
+    driverOptions += `<option value="${esc(driver.id)}">${esc(driver.name)} · ${esc(vehicleTypeLabel(driver.driver?.vehicle?.type))} · ${formatKm(driver.distanceToPickupKm)} del origen · ${esc(driver.driver?.vehicle?.plate || '')}</option>`;
   });
 
   const assignForm = canAssign
@@ -2174,7 +2197,7 @@ function openRideModal(rideId, viewer = 'client') {
         ${rideFactsHtml(ride, canManage ? 'admin' : isDriver ? 'driver' : 'client')}
         <dl class="kv" style="margin-top:16px">
           <dt>Cliente</dt><dd>${esc(ride.client?.name || '—')}<br><span class="tiny muted">${esc(ride.client?.phone || '')}</span></dd>
-          <dt>Conductor</dt><dd>${ride.driver ? `${esc(ride.driver.name)}<br><span class="tiny muted">${esc(ride.driver.vehicle?.make || '')} ${esc(ride.driver.vehicle?.model || '')} · ${esc(ride.driver.vehicle?.plate || '')}</span>` : 'Sin asignar'}</dd>
+          <dt>Conductor</dt><dd>${ride.driver ? `${esc(ride.driver.name)}<br><span class="tiny muted">${esc(vehicleTypeLabel(ride.driver.vehicle?.type))} · ${esc(ride.driver.vehicle?.make || '')} ${esc(ride.driver.vehicle?.model || '')} · ${esc(ride.driver.vehicle?.plate || '')}</span>` : 'Sin asignar'}</dd>
           <dt>Creado</dt><dd>${formatDate(ride.createdAt)}</dd>
           <dt>Distancia</dt><dd>${formatKm(ride.distanceKm)}</dd>
           <dt>Tiempo</dt><dd>${formatMinutes(ride.durationMin)}</dd>
@@ -2342,9 +2365,49 @@ function openDriverPaymentMethodModal(method = null) {
   });
 }
 
+function pricingVehicleFieldsHtml(prefix, label, iconName, rates, symbol) {
+  return `
+          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin:20px 0 12px">${icon(iconName)} ${esc(label)} · Viajes (${esc(symbol)})</h4>
+          <div class="form-grid">
+            <div class="field"><label>Tarifa base (${esc(symbol)})</label><input class="input pricing-input" name="${prefix}BaseFare" type="number" min="0" step="0.01" value="${Number(rates.baseFare).toFixed(2)}" required /></div>
+            <div class="field"><label>Precio por km (${esc(symbol)})</label><input class="input pricing-input" name="${prefix}PerKm" type="number" min="0" step="0.01" value="${Number(rates.perKm).toFixed(2)}" required /></div>
+            <div class="field"><label>Precio por minuto (${esc(symbol)})</label><input class="input pricing-input" name="${prefix}PerMin" type="number" min="0" step="0.01" value="${Number(rates.perMin).toFixed(2)}" required /></div>
+            <div class="field"><label>Tarifa mínima (${esc(symbol)})</label><input class="input pricing-input" name="${prefix}MinFare" type="number" min="0" step="0.01" value="${Number(rates.minFare).toFixed(2)}" required /></div>
+          </div>
+          <h4 style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);margin:20px 0 12px">${icon(iconName)} ${esc(label)} · Delivery (${esc(symbol)})</h4>
+          <div class="form-grid">
+            <div class="field"><label>Base de entrega (${esc(symbol)})</label><input class="input pricing-input" name="${prefix}DeliveryBase" type="number" min="0" step="0.01" value="${Number(rates.deliveryBase).toFixed(2)}" required /></div>
+            <div class="field"><label>Precio por km (${esc(symbol)})</label><input class="input pricing-input" name="${prefix}DeliveryPerKm" type="number" min="0" step="0.01" value="${Number(rates.deliveryPerKm).toFixed(2)}" required /></div>
+            <div class="field"><label>Entrega mínima (${esc(symbol)})</label><input class="input pricing-input" name="${prefix}DeliveryMin" type="number" min="0" step="0.01" value="${Number(rates.deliveryMin).toFixed(2)}" required /></div>
+          </div>`;
+}
+
+function pricingPreviewBoxHtml(vehicleType, label, iconName) {
+  const key = normalizeVehicleType(vehicleType);
+  return `<div class="preview-vehicle" style="margin-top:14px">
+    <div class="chip-row" style="margin-bottom:8px"><span class="badge no-dot badge-cyan">${icon(iconName, 'inline-icon')} ${esc(label)}</span></div>
+    <div class="preview-box"><span>Viaje de 8 km · 22 min</span><strong data-role="preview-${key}-ride">—</strong><span data-role="preview-${key}-ride-detail">—</span></div>
+    <div class="preview-box" style="margin-top:10px;background:var(--lime-soft);border-color:rgba(163,230,53,.24)"><span>Delivery de 6 km</span><strong data-role="preview-${key}-delivery">—</strong><span data-role="preview-${key}-delivery-detail">—</span></div>
+  </div>`;
+}
+
 function readPricingForm(form) {
-  const values = {};
-  for (const key of ['baseFare', 'perKm', 'perMin', 'minFare', 'serviceFeePct', 'deliveryBase', 'deliveryPerKm', 'deliveryMin', 'avgSpeedKmh', 'roadFactor', 'exchangeRate']) {
+  const readVehicle = (prefix) => ({
+    baseFare: Number(form.elements[`${prefix}BaseFare`]?.value) || 0,
+    perKm: Number(form.elements[`${prefix}PerKm`]?.value) || 0,
+    perMin: Number(form.elements[`${prefix}PerMin`]?.value) || 0,
+    minFare: Number(form.elements[`${prefix}MinFare`]?.value) || 0,
+    deliveryBase: Number(form.elements[`${prefix}DeliveryBase`]?.value) || 0,
+    deliveryPerKm: Number(form.elements[`${prefix}DeliveryPerKm`]?.value) || 0,
+    deliveryMin: Number(form.elements[`${prefix}DeliveryMin`]?.value) || 0
+  });
+  const values = {
+    vehicles: {
+      car: readVehicle('car'),
+      moto: readVehicle('moto')
+    }
+  };
+  for (const key of ['serviceFeePct', 'avgSpeedKmh', 'roadFactor', 'exchangeRate']) {
     values[key] = Number(form.elements[key]?.value) || 0;
   }
   values.currency = String(form.elements.currency?.value || 'USD').trim().toUpperCase();
@@ -2357,16 +2420,18 @@ function updatePricingPreview() {
   const form = document.querySelector('form[data-form="pricing"]');
   if (!form) return;
   const p = readPricingForm(form);
-  const ride = computeQuote(p, 'ride', 8, 22);
-  const delivery = computeQuote(p, 'delivery', 6, 18);
-  const rideTotal = document.querySelector('[data-role="preview-ride"]');
-  const rideDetail = document.querySelector('[data-role="preview-ride-detail"]');
-  const deliveryTotal = document.querySelector('[data-role="preview-delivery"]');
-  const deliveryDetail = document.querySelector('[data-role="preview-delivery-detail"]');
-  if (rideTotal) rideTotal.innerHTML = dualMoney(ride.total, ride);
-  if (rideDetail) rideDetail.textContent = `Base ${formatMoney(ride.base, ride.currency)} + ${formatKm(8)} + ${formatMinutes(22)} · comisión ${formatMoney(ride.serviceFee, ride.currency)}`;
-  if (deliveryTotal) deliveryTotal.innerHTML = dualMoney(delivery.total, delivery);
-  if (deliveryDetail) deliveryDetail.textContent = `Base ${formatMoney(delivery.base, delivery.currency)} + ${formatKm(6)} · comisión ${formatMoney(delivery.serviceFee, delivery.currency)}`;
+  for (const vehicleType of ['car', 'moto']) {
+    const ride = computeQuote(p, 'ride', 8, 22, vehicleType);
+    const delivery = computeQuote(p, 'delivery', 6, 18, vehicleType);
+    const rideTotal = document.querySelector(`[data-role="preview-${vehicleType}-ride"]`);
+    const rideDetail = document.querySelector(`[data-role="preview-${vehicleType}-ride-detail"]`);
+    const deliveryTotal = document.querySelector(`[data-role="preview-${vehicleType}-delivery"]`);
+    const deliveryDetail = document.querySelector(`[data-role="preview-${vehicleType}-delivery-detail"]`);
+    if (rideTotal) rideTotal.innerHTML = dualMoney(ride.total, ride);
+    if (rideDetail) rideDetail.textContent = `Base ${formatMoney(ride.base, ride.currency)} + ${formatKm(8)} + ${formatMinutes(22)} · comisión ${formatMoney(ride.serviceFee, ride.currency)}`;
+    if (deliveryTotal) deliveryTotal.innerHTML = dualMoney(delivery.total, delivery);
+    if (deliveryDetail) deliveryDetail.textContent = `Base ${formatMoney(delivery.base, delivery.currency)} + ${formatKm(6)} · comisión ${formatMoney(delivery.serviceFee, delivery.currency)}`;
+  }
 }
 
 function filterRideRows() {
@@ -2533,6 +2598,7 @@ async function handleSubmit(event) {
       };
       if (isDriver) {
         payload.vehicle = {
+          type: normalizeVehicleType(form.elements.vehicleType?.value),
           make: form.elements.make.value,
           model: form.elements.model.value,
           year: form.elements.year.value,
@@ -2591,6 +2657,7 @@ async function handleSubmit(event) {
       const result = await Store.createRide({
         clientId: user.id,
         type: requestFlow.type,
+        vehicleType: requestFlow.vehicleType,
         pickup: requestFlow.pickup,
         dropoff: requestFlow.dropoff,
         distanceKm: requestFlow.route.distanceKm,
@@ -2642,6 +2709,7 @@ async function handleSubmit(event) {
       setButtonBusy(submit, true, 'Guardando…');
       const result = await Store.updateProfile(user.id, {
         vehicle: {
+          type: normalizeVehicleType(form.elements.vehicleType?.value),
           make: form.elements.make.value,
           model: form.elements.model.value,
           year: form.elements.year.value,
@@ -2949,6 +3017,12 @@ async function handleClick(event) {
       requestFlow.type = target.dataset.type === 'delivery' ? 'delivery' : 'ride';
       updateRequestTypeUI();
       refreshRequestLayer();
+      return;
+    }
+    if (action === 'vehicle-type') {
+      if (!requestFlow) return;
+      requestFlow.vehicleType = normalizeVehicleType(target.dataset.vehicle);
+      updateRequestTypeUI();
       return;
     }
     if (action === 'pick-map') {

@@ -139,6 +139,7 @@ try {
         if ($isDriver) {
             $user['driver'] = [
                 'vehicle' => [
+                    'type' => pr_vehicle_type($vehicle['type'] ?? 'car'),
                     'make' => trim((string) ($vehicle['make'] ?? '')),
                     'model' => trim((string) ($vehicle['model'] ?? '')),
                     'year' => trim((string) ($vehicle['year'] ?? '')),
@@ -193,9 +194,12 @@ try {
         }
         if (($user['role'] ?? '') === 'driver' && isset($user['driver'])) {
             if (is_array($body['vehicle'] ?? null)) {
-                foreach ($body['vehicle'] as $key => $value) {
-                    $user['driver']['vehicle'][$key] = trim((string) $value);
+                foreach (['type', 'make', 'model', 'year', 'color', 'plate'] as $key) {
+                    if (array_key_exists($key, $body['vehicle'])) {
+                        $user['driver']['vehicle'][$key] = trim((string) $body['vehicle'][$key]);
+                    }
                 }
+                $user['driver']['vehicle']['type'] = pr_vehicle_type($user['driver']['vehicle']['type'] ?? 'car');
                 if (!empty($user['driver']['vehicle']['plate'])) {
                     $user['driver']['vehicle']['plate'] = mb_strtoupper($user['driver']['vehicle']['plate']);
                 }
@@ -267,12 +271,13 @@ try {
         if (!in_array($type, ['ride', 'delivery'], true)) {
             pr_fail('Tipo de servicio no válido.');
         }
+        $vehicleType = pr_vehicle_type($body['vehicleType'] ?? 'car');
         $distance = (float) ($body['distanceKm'] ?? 0);
         $duration = (float) ($body['durationMin'] ?? 0);
         if ($distance <= 0 || !is_finite($distance)) {
             pr_fail('No pudimos calcular la distancia del recorrido.');
         }
-        $quote = pr_compute_quote($db['settings']['pricing'] ?? [], $type, $distance, $duration);
+        $quote = pr_compute_quote($db['settings']['pricing'] ?? [], $type, $distance, $duration, $vehicleType);
         $package = null;
         if ($type === 'delivery') {
             $pkg = is_array($body['package'] ?? null) ? $body['package'] : [];
@@ -290,6 +295,7 @@ try {
             'clientId' => $client['id'],
             'driverId' => null,
             'type' => $type,
+            'vehicleType' => $vehicleType,
             'status' => 'searching',
             'pickup' => $pickup,
             'dropoff' => $dropoff,
@@ -375,6 +381,9 @@ try {
         }
         if (($driver['status'] ?? '') !== 'active') {
             pr_fail('El conductor no está aprobado.');
+        }
+        if (pr_vehicle_type($ride['vehicleType'] ?? 'car') !== pr_vehicle_type($driver['driver']['vehicle']['type'] ?? 'car')) {
+            pr_fail('El vehículo del conductor no coincide con el tipo solicitado.');
         }
         $already = ($ride['driverId'] ?? null) === ($driver['id'] ?? null);
         if (!$already && (($driver['driver']['available'] ?? true) === false)) {
@@ -826,19 +835,57 @@ try {
         $viewer = pr_require_user(['admin']);
         $body = pr_body();
         $db = pr_load_db();
-        $pricing = $db['settings']['pricing'] ?? pr_default_settings()['pricing'];
-        $keys = ['baseFare', 'perKm', 'perMin', 'minFare', 'serviceFeePct', 'deliveryBase', 'deliveryPerKm', 'deliveryMin', 'avgSpeedKmh', 'roadFactor', 'exchangeRate'];
-        foreach ($keys as $key) {
-            if (array_key_exists($key, $body)) {
-                $value = (float) $body[$key];
-                if (!is_finite($value) || $value < 0) {
-                    pr_fail('Revisa los valores de la tarifa.');
+        $defaults = pr_default_settings()['pricing'];
+        $pricing = $db['settings']['pricing'] ?? $defaults;
+        $carKeys = ['baseFare', 'perKm', 'perMin', 'minFare', 'deliveryBase', 'deliveryPerKm', 'deliveryMin'];
+        $vehicles = is_array($pricing['vehicles'] ?? null) ? $pricing['vehicles'] : [];
+        $ratesByVehicle = [];
+        foreach (['car', 'moto'] as $vehicleType) {
+            $existing = is_array($vehicles[$vehicleType] ?? null) ? $vehicles[$vehicleType] : [];
+            if ($vehicleType === 'car' && !$existing) {
+                foreach ($carKeys as $key) {
+                    $existing[$key] = $pricing[$key] ?? $defaults[$vehicleType][$key];
                 }
-                if ($key === 'serviceFeePct' && $value > 100) {
-                    pr_fail('El porcentaje de servicio no puede pasar de 100.');
-                }
-                $pricing[$key] = pr_round2($value);
             }
+            $ratesByVehicle[$vehicleType] = array_merge($defaults['vehicles'][$vehicleType], $existing);
+        }
+        $validateValue = static function ($raw, string $key): float {
+            $value = (float) $raw;
+            if (!is_finite($value) || $value < 0) {
+                pr_fail('Revisa los valores de la tarifa.');
+            }
+            if ($key === 'serviceFeePct' && $value > 100) {
+                pr_fail('El porcentaje de servicio no puede pasar de 100.');
+            }
+            return pr_round2($value);
+        };
+        $globalKeys = ['serviceFeePct', 'avgSpeedKmh', 'roadFactor', 'exchangeRate'];
+        foreach ($globalKeys as $key) {
+            if (array_key_exists($key, $body)) {
+                $pricing[$key] = $validateValue($body[$key], $key);
+            }
+        }
+        foreach ($carKeys as $key) {
+            if (array_key_exists($key, $body)) {
+                $pricing[$key] = $validateValue($body[$key], $key);
+                $ratesByVehicle['car'][$key] = $pricing[$key];
+            }
+        }
+        $bodyVehicles = is_array($body['vehicles'] ?? null) ? $body['vehicles'] : [];
+        foreach (['car', 'moto'] as $vehicleType) {
+            $input = is_array($bodyVehicles[$vehicleType] ?? null) ? $bodyVehicles[$vehicleType] : [];
+            foreach ($carKeys as $key) {
+                if (array_key_exists($key, $input)) {
+                    $ratesByVehicle[$vehicleType][$key] = $validateValue($input[$key], $key);
+                }
+            }
+        }
+        $pricing['vehicles'] = [
+            'car' => $ratesByVehicle['car'],
+            'moto' => $ratesByVehicle['moto'],
+        ];
+        foreach ($carKeys as $key) {
+            $pricing[$key] = $ratesByVehicle['car'][$key];
         }
         if (!empty($body['currency'])) {
             $pricing['currency'] = mb_strtoupper(mb_substr(trim((string) $body['currency']), 0, 3));

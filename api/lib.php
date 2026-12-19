@@ -116,23 +116,38 @@ function pr_init_schema(PDO $pdo): void
 
 function pr_default_settings(): array
 {
+    $carPricing = [
+        'baseFare' => 35,
+        'perKm' => 9.5,
+        'perMin' => 2.2,
+        'minFare' => 55,
+        'deliveryBase' => 45,
+        'deliveryPerKm' => 7,
+        'deliveryMin' => 55,
+    ];
+    $motoPricing = [
+        'baseFare' => 20,
+        'perKm' => 5.5,
+        'perMin' => 1.3,
+        'minFare' => 30,
+        'deliveryBase' => 25,
+        'deliveryPerKm' => 4,
+        'deliveryMin' => 30,
+    ];
     return [
-        'pricing' => [
+        'pricing' => array_merge($carPricing, [
             'currency' => 'USD',
             'locale' => 'es-VE',
             'exchangeCurrency' => 'VES',
             'exchangeRate' => 0.0,
-            'baseFare' => 35,
-            'perKm' => 9.5,
-            'perMin' => 2.2,
-            'minFare' => 55,
             'serviceFeePct' => 8,
-            'deliveryBase' => 45,
-            'deliveryPerKm' => 7,
-            'deliveryMin' => 55,
             'avgSpeedKmh' => 26,
             'roadFactor' => 1.22,
-        ],
+            'vehicles' => [
+                'car' => $carPricing,
+                'moto' => $motoPricing,
+            ],
+        ]),
         'company' => [
             'name' => 'PinguiRiders',
             'tagline' => 'Movilidad y delivery con alma de pingüino',
@@ -282,7 +297,29 @@ function pr_load_db(): array
     $raw = $stmt->fetchColumn();
     if ($raw) {
         $saved = pr_decode((string) $raw);
+        $savedPricing = is_array($saved['pricing'] ?? null) ? $saved['pricing'] : [];
         $settings = array_replace_recursive($settings, $saved);
+        if (!array_key_exists('vehicles', $savedPricing)) {
+            $defaults = pr_default_settings()['pricing'];
+            $carPricing = [];
+            foreach (['baseFare', 'perKm', 'perMin', 'minFare', 'deliveryBase', 'deliveryPerKm', 'deliveryMin'] as $key) {
+                $carPricing[$key] = $settings['pricing'][$key] ?? $defaults[$key];
+            }
+            $settings['pricing']['vehicles'] = [
+                'car' => $carPricing,
+                'moto' => $defaults['vehicles']['moto'],
+            ];
+        }
+        if (!is_array($settings['pricing']['vehicles'] ?? null)) {
+            $settings['pricing']['vehicles'] = pr_default_settings()['pricing']['vehicles'];
+        }
+        if (is_array($settings['pricing']['vehicles']['car'] ?? null)) {
+            foreach (['baseFare', 'perKm', 'perMin', 'minFare', 'deliveryBase', 'deliveryPerKm', 'deliveryMin'] as $key) {
+                if (array_key_exists($key, $settings['pricing']['vehicles']['car'])) {
+                    $settings['pricing'][$key] = $settings['pricing']['vehicles']['car'][$key];
+                }
+            }
+        }
     }
     $methods = [];
     foreach ($pdo->query('SELECT * FROM pr_payment_methods') as $row) {
@@ -393,9 +430,33 @@ function pr_haversine_km(?array $a, ?array $b): ?float
     return pr_round2(2 * $r * asin(sqrt($h)));
 }
 
-function pr_compute_quote(array $pricing, string $type, $distanceKm, $durationMin): array
+function pr_vehicle_type($value): string
 {
-    $p = array_merge(pr_default_settings()['pricing'], $pricing);
+    return strtolower(trim((string) $value)) === 'moto' ? 'moto' : 'car';
+}
+
+function pr_vehicle_pricing(array $pricing, ?string $vehicleType = 'car'): array
+{
+    $key = pr_vehicle_type($vehicleType);
+    $defaults = pr_default_settings()['pricing'];
+    $p = array_merge($defaults, $pricing);
+    $vehicles = is_array($pricing['vehicles'] ?? null) ? $pricing['vehicles'] : [];
+    $rates = null;
+    if (is_array($vehicles[$key] ?? null)) {
+        $rates = $vehicles[$key];
+    } elseif ($key !== 'car' && is_array($vehicles['car'] ?? null)) {
+        $rates = $vehicles['car'];
+    }
+    if ($rates) {
+        $p = array_merge($p, $rates);
+    }
+    return $p;
+}
+
+function pr_compute_quote(array $pricing, string $type, $distanceKm, $durationMin, string $vehicleType = 'car'): array
+{
+    $normalizedVehicleType = pr_vehicle_type($vehicleType);
+    $p = pr_vehicle_pricing($pricing, $normalizedVehicleType);
     $distance = max(0, (float) $distanceKm);
     $duration = max(0, (float) $durationMin);
     $isDelivery = $type === 'delivery';
@@ -412,6 +473,7 @@ function pr_compute_quote(array $pricing, string $type, $distanceKm, $durationMi
         'exchangeCurrency' => $p['exchangeCurrency'] ?? 'VES',
         'exchangeRate' => (float) ($p['exchangeRate'] ?? 0),
         'type' => $isDelivery ? 'delivery' : 'ride',
+        'vehicleType' => $normalizedVehicleType,
         'base' => pr_round2($base),
         'distanceKm' => pr_round2($distance),
         'durationMin' => (int) round($duration),
@@ -450,17 +512,21 @@ function pr_active_ride_for_client(array $db, string $clientId): ?array
     return null;
 }
 
-function pr_eligible_drivers(array $db, ?array $pickup, array $excludeIds = [], ?string $excludeRideId = null): array
+function pr_eligible_drivers(array $db, ?array $pickup, array $excludeIds = [], ?string $excludeRideId = null, string $vehicleType = 'car'): array
 {
     if (!$pickup || !is_numeric($pickup['lat'] ?? null) || !is_numeric($pickup['lng'] ?? null)) {
         return [];
     }
+    $wantedVehicleType = pr_vehicle_type($vehicleType);
     $result = [];
     foreach ($db['users'] as $user) {
         if (($user['role'] ?? '') !== 'driver' || ($user['status'] ?? '') !== 'active') {
             continue;
         }
         if (empty($user['driver']) || ($user['driver']['available'] ?? true) === false) {
+            continue;
+        }
+        if (pr_vehicle_type($user['driver']['vehicle']['type'] ?? 'car') !== $wantedVehicleType) {
             continue;
         }
         if (in_array($user['id'] ?? '', $excludeIds, true)) {
@@ -515,7 +581,7 @@ function pr_release_driver(array &$db, array $ride): void
 function pr_assign_nearest(array &$db, array &$ride, array $excludeIds = []): ?array
 {
     $excluded = array_values(array_unique(array_merge($excludeIds, $ride['declinedBy'] ?? [])));
-    $candidates = pr_eligible_drivers($db, $ride['pickup'] ?? null, $excluded, $ride['id'] ?? null);
+    $candidates = pr_eligible_drivers($db, $ride['pickup'] ?? null, $excluded, $ride['id'] ?? null, pr_vehicle_type($ride['vehicleType'] ?? 'car'));
     if (!$candidates) {
         $ride['status'] = 'searching';
         $ride['driverId'] = null;

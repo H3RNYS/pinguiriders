@@ -5,22 +5,58 @@ const SALT = 'pinguiriders::v1';
 const ADMIN_PASSWORD_HASH = 'a10cd6c1bbb7ba8cdc5191dda5ae308f78255e12866850366e96e4c46c8af5c2';
 const ADMIN_PASSWORD_FALLBACK = 'fallback_71fbeb06466059db';
 
+const CAR_PRICING = {
+  baseFare: 35,
+  perKm: 9.5,
+  perMin: 2.2,
+  minFare: 55,
+  deliveryBase: 45,
+  deliveryPerKm: 7,
+  deliveryMin: 55
+};
+
+const MOTO_PRICING = {
+  baseFare: 20,
+  perKm: 5.5,
+  perMin: 1.3,
+  minFare: 30,
+  deliveryBase: 25,
+  deliveryPerKm: 4,
+  deliveryMin: 30
+};
+
 export const DEFAULT_PRICING = {
   currency: 'USD',
   locale: 'es-VE',
   exchangeCurrency: 'VES',
   exchangeRate: 0,
-  baseFare: 35,
-  perKm: 9.5,
-  perMin: 2.2,
-  minFare: 55,
+  ...CAR_PRICING,
   serviceFeePct: 8,
-  deliveryBase: 45,
-  deliveryPerKm: 7,
-  deliveryMin: 55,
   avgSpeedKmh: 26,
-  roadFactor: 1.22
+  roadFactor: 1.22,
+  vehicles: {
+    car: { ...CAR_PRICING },
+    moto: { ...MOTO_PRICING }
+  }
 };
+
+export function normalizeVehicleType(value) {
+  return String(value || '').trim().toLowerCase() === 'moto' ? 'moto' : 'car';
+}
+
+export function vehiclePricing(pricing, vehicleType = 'car') {
+  const raw = pricing || {};
+  const p = { ...DEFAULT_PRICING, ...raw };
+  const key = normalizeVehicleType(vehicleType);
+  const vehicles = raw.vehicles && typeof raw.vehicles === 'object' ? raw.vehicles : null;
+  if (vehicles) {
+    const rates = vehicles[key] || (key === 'car' ? null : vehicles.car);
+    if (rates && typeof rates === 'object') return { ...p, ...rates };
+  }
+  if (key === 'car') return p;
+  const fallbackCar = vehicles?.car && typeof vehicles.car === 'object' ? vehicles.car : p;
+  return { ...p, ...fallbackCar };
+}
 
 export const ROLES = {
   admin: 'Administrador',
@@ -86,8 +122,9 @@ export async function hashPassword(password) {
   return `fallback_${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-export function computeQuote(pricing, type, distanceKm, durationMin) {
-  const p = { ...DEFAULT_PRICING, ...(pricing || {}) };
+export function computeQuote(pricing, type, distanceKm, durationMin, vehicleType = 'car') {
+  const normalizedVehicleType = normalizeVehicleType(vehicleType);
+  const p = vehiclePricing(pricing, normalizedVehicleType);
   const distance = Math.max(0, Number(distanceKm) || 0);
   const duration = Math.max(0, Number(durationMin) || 0);
   const isDelivery = type === 'delivery';
@@ -104,6 +141,7 @@ export function computeQuote(pricing, type, distanceKm, durationMin) {
     exchangeCurrency: p.exchangeCurrency || 'VES',
     exchangeRate: Number(p.exchangeRate) || 0,
     type: isDelivery ? 'delivery' : 'ride',
+    vehicleType: normalizedVehicleType,
     base: round2(base),
     distanceKm: round2(distance),
     durationMin: Math.round(duration),
@@ -307,12 +345,14 @@ function activeRideForClient(db, clientId) {
 }
 
 function eligibleDrivers(db, pickup, options = {}) {
-  const { excludeRideId = null, excludeDriverIds = [] } = options;
+  const { excludeRideId = null, excludeDriverIds = [], vehicleType = 'car' } = options;
+  const wantedVehicleType = normalizeVehicleType(vehicleType);
   if (!pickup || !Number.isFinite(pickup.lat) || !Number.isFinite(pickup.lng)) return [];
   return db.users
     .filter((user) => {
       if (user.role !== 'driver' || user.status !== 'active') return false;
       if (!user.driver || user.driver.available === false) return false;
+      if (normalizeVehicleType(user.driver.vehicle?.type) !== wantedVehicleType) return false;
       if (excludeDriverIds.includes(user.id)) return false;
       if (!user.location || !Number.isFinite(user.location.lat) || !Number.isFinite(user.location.lng)) return false;
       if (activeRideForDriver(db, user.id, excludeRideId)) return false;
@@ -337,7 +377,8 @@ function assignNearest(db, ride, options = {}) {
   const excluded = new Set([...(options.excludeDriverIds || []), ...(ride.declinedBy || [])]);
   const candidates = eligibleDrivers(db, ride.pickup, {
     excludeRideId: ride.id,
-    excludeDriverIds: [...excluded]
+    excludeDriverIds: [...excluded],
+    vehicleType: ride.vehicleType || 'car'
   });
   if (!candidates.length) {
     ride.status = 'searching';
@@ -549,14 +590,14 @@ export const Store = {
     return mutate('updateDriverLocation', { location });
   },
 
-  eligibleDrivers(pickup) {
+  eligibleDrivers(pickup, vehicleType = 'car') {
     const db = read();
     if (!db) return [];
-    return eligibleDrivers(db, pickup);
+    return eligibleDrivers(db, pickup, { vehicleType });
   },
 
-  getAvailableDrivers(pickup) {
-    return this.eligibleDrivers(pickup);
+  getAvailableDrivers(pickup, vehicleType = 'car') {
+    return this.eligibleDrivers(pickup, vehicleType);
   },
 
   getDriverActiveRide(driverId) {
